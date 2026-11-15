@@ -32,7 +32,7 @@ if [ "$(id -u)" = "0" ]; then
   if [ "$HOST_UID" != "1000" ]; then
     usermod -u "$HOST_UID" developer
     chown "$HOST_UID:$HOST_GID" /home/developer 2>/dev/null || true
-    for item in .bashrc .profile .config .cache .local .npm; do
+    for item in .bashrc .profile .config .cache .local .npm .cargo; do
       [ -e "/home/developer/$item" ] && chown -R "$HOST_UID:$HOST_GID" "/home/developer/$item" 2>/dev/null || true
     done
   fi

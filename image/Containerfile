@@ -8,7 +8,7 @@
 FROM debian:bookworm-slim
 
 LABEL org.opencontainers.image.title="agentdev" \
-      org.opencontainers.image.description="Isolated, config-driven dev container for coding agents (Claude Code, omp, pi), with the herdr orchestrator, Node, Go, and the full localdev toolset" \
+      org.opencontainers.image.description="Isolated, config-driven dev container for coding agents (Claude Code, omp, pi), with the herdr orchestrator, Node, Go, Rust, and the full localdev toolset" \
       org.opencontainers.image.source="https://github.com/gherlein/agentdev" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.vendor="Greg Herlein" \
@@ -21,6 +21,10 @@ RUN apt-get update && apt-get install -y \
     tree tmux mg rsync zoxide keychain direnv ca-certificates zstd less openssh-client \
     openssl \
     && rm -rf /var/lib/apt/lists/*
+
+# Fetch packages over HTTPS from here on (ca-certificates is now present): plain-HTTP
+# mirror traffic can be filtered in transit (e.g. 403 on aircrack-ng by URL).
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources
 
 # pandoc + WeasyPrint runtime deps (markdown -> PDF)
 RUN apt-get update && apt-get install -y \
@@ -102,6 +106,17 @@ RUN { \
     echo 'case "$PS1" in *"[agentdev]"*) ;; *) PS1="${__agentdev_tag}${PS1}";; esac'; \
     } >> /etc/bash.bashrc
 
+# --- C/C++ build toolchain (native deps for Rust crates, bindgen, cross linkers) ---
+# The other-arch GNU cross gcc lets cargo link {x86_64,aarch64}-unknown-linux-gnu on
+# either build arch; Debian names the native gcc by triplet too, so both linkers resolve.
+RUN CROSS_GCC=$([ "$(dpkg --print-architecture)" = "arm64" ] && echo gcc-x86-64-linux-gnu || echo gcc-aarch64-linux-gnu) && \
+    apt-get update && apt-get install -y \
+    pkg-config libssl-dev zlib1g-dev libsqlite3-dev libclang-dev \
+    clang lld llvm mold gdb lldb valgrind ccache \
+    ninja-build meson autoconf automake libtool protobuf-compiler \
+    musl-tools "$CROSS_GCC" \
+    && rm -rf /var/lib/apt/lists/*
+
 # dotfiles management (used when a dotfiles dir is mounted read-only)
 RUN apt-get update && apt-get install -y stow && rm -rf /var/lib/apt/lists/*
 
@@ -164,6 +179,33 @@ RUN set -euo pipefail && \
     tar -xzf "${A}.tar.gz" "${A}/golangci-lint" && \
     install -m 755 "${A}/golangci-lint" "$HOME/.local/bin/" && \
     cd /home/developer && rm -rf /tmp/golangci && golangci-lint --version
+
+# --- Rust ---------------------------------------------------------------------
+# Explicit homes: the entrypoint repoints $HOME at the host path, so rustup's
+# $HOME/.rustup default would miss the toolchain.
+ARG RUST_TOOLCHAIN=stable
+ENV RUSTUP_HOME=/home/developer/.rustup \
+    CARGO_HOME=/home/developer/.cargo \
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc \
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+ENV PATH="${CARGO_HOME}/bin:${PATH}"
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
+      sh -s -- -y --no-modify-path --profile default --default-toolchain "${RUST_TOOLCHAIN}" \
+      --component clippy,rustfmt,rust-analyzer,rust-src,llvm-tools-preview \
+      --target x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu \
+      --target x86_64-unknown-linux-musl,aarch64-unknown-linux-musl \
+      --target wasm32-unknown-unknown,wasm32-wasip1 \
+      --target thumbv6m-none-eabi,thumbv7em-none-eabihf,riscv32imac-unknown-none-elf && \
+    rustc --version && cargo --version && cargo clippy --version && rust-analyzer --version
+
+# Cargo extras as prebuilt binaries via cargo-binstall (avoids compiling each from source)
+RUN curl -L --proto '=https' --tlsv1.2 -sSf \
+      https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash && \
+    cargo binstall --no-confirm \
+      cargo-nextest cargo-watch cargo-edit cargo-audit cargo-deny cargo-expand \
+      cargo-outdated cargo-machete wasm-pack cross && \
+    cargo nextest --version && cross --version && \
+    rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git"
 
 # gofi UniFi utility (single `gofi` binary; module path differs from repo, so
 # clone + build directly rather than `go install`).
