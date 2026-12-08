@@ -73,6 +73,7 @@ cat > "$CFG" <<EOF
 {
   "image":     "$IMAGE",
   "workspace": { "source": "$WS", "mount": "agentws" },
+  "network":   { "mode": "allowlist", "allow": ["api.anthropic.com", "statsig.anthropic.com"] },
   "mounts":    { "agent_folder": "$AHOME" },
   "host_login": $HOST_LOGIN
 }

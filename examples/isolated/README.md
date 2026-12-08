@@ -5,6 +5,9 @@ no SSH, an injected `.env`, and a kept agent home — for running an untrusted t
 skill without giving the agent a way to touch the host, the network (beyond the model API), or your
 credentials.
 
+For hostile input (a repo or skill you do not trust) prefer [`../untrusted`](../untrusted), which
+adds a separate writable output folder and spells out every remaining risk.
+
 This folder is a whole **profile**: the launch config and the agent's home, side by side.
 
 ```text

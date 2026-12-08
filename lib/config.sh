@@ -12,7 +12,7 @@
 #   MNT_AGENT_FOLDER MNT_HISTORY MNT_MEMORY   (TTY_DEVICES is an array)
 #   SKILLS_STORE SKILLS_PROFILE               (SKILLS_INCLUDE is an array)
 #   MCP_PRESENT                               (MCP_FILES is an array)
-#   HOST_LOGIN
+#   HOST_LOGIN SUDO
 #   HAVE_ONESHOT OS_AGENT OS_MODEL OS_PROMPT
 # The mount pair-lists (workspace.files, mounts.read_only/read_write) are read
 # directly from the file by mounts.sh via `jsoncfg.py rows`.
@@ -85,10 +85,17 @@ load_config() {
   WS_SOURCE="${WS_SOURCE%/}"; [[ -n "$WS_SOURCE" ]] || WS_SOURCE="/"
   WS_MOUNT=$(cfg_scalar "workspace.mount" "")       # empty -> basename, resolved in the launcher
   WS_MODE=$(cfg_scalar "workspace.mode" "rw")
-  WS_SSH=$(cfg_scalar "workspace.ssh" "true")
-  WS_USB=$(cfg_scalar "workspace.usb" "true")
+  WS_SSH=$(cfg_scalar "workspace.ssh" "false")
+  WS_USB=$(cfg_scalar "workspace.usb" "false")
 
   # --- network ---
+  # No default: "off" opens the internet and the LAN, so a config must say what it wants
+  # rather than inherit full reach by leaving the key out.
+  if [[ "$CONFIG_PRESENT" == yes ]] && ! _json has "$JSON_CONFIG" "network.mode"; then
+    echo "Error: network.mode is required in $JSON_CONFIG: set it to \"none\" (no network)," >&2
+    echo "       \"allowlist\" (only network.allow hosts, via a proxy), or \"off\" (full internet and LAN)." >&2
+    exit 1
+  fi
   NET_MODE=$(cfg_scalar "network.mode" "off")
   NET_LOG=$(cfg_scalar "network.log" "false")
   NET_MITM=$(cfg_scalar "network.mitm" "false")
@@ -122,6 +129,9 @@ load_config() {
 
   # --- host_login (optional; opt-in staging of the host's claude login) ---
   HOST_LOGIN=$(cfg_scalar "host_login" "false")
+
+  # --- sudo (optional; opt-in passwordless sudo, which also lifts no-new-privileges) ---
+  SUDO=$(cfg_scalar "sudo" "false")
 
   # --- one-shot (optional; absence => interactive) ---
   HAVE_ONESHOT=no

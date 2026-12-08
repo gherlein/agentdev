@@ -10,6 +10,11 @@
 > / `--prompt` / `-- command`. The specifics below (profile modes, auth modes, model object,
 > template seeding) are **obsolete**. See [`README.md`](../README.md), [`VISION.md`](../VISION.md),
 > and [`DESIGN.md`](../DESIGN.md) for the current design. Kept for the record.
+>
+> **Since 2026-12-03** the open questions below about defaults are settled the safe way:
+> `network.mode` has no default (a config must state it), `workspace.ssh` and `workspace.usb`
+> default to `false` (and SSH forwards only the agent socket and `known_hosts`), and the agent
+> runs without sudo or capabilities unless the config sets `"sudo": true`. See VISION §5a.
 
 *Reviewed 2026-10-25 against commit `4720ac4`.*
 
@@ -184,7 +189,7 @@ and are expected. The rest of the list above is not visible in the config.
 | Mode | Reach | Notes |
 |---|---|---|
 | `off` (default) | Full internet, podman default networking | The default is the least restrictive setting |
-| `allowlist` | Only listed `host`, `host:port`, `*.host`, `host/path` | HTTP(S) only, through a proxy sidecar. Other protocols (git over SSH, raw TCP) are blocked. Path rules for HTTPS need `mitm=true`. |
+| `allowlist` | Only listed `host`, `host:port`, `*.host`, `host/path` | HTTP(S) and SSH, through a proxy sidecar (ssh is pointed at it by a read-only `ProxyCommand`). Other protocols (raw TCP, UDP) are blocked. Path rules for HTTPS need `mitm=true`. |
 | `none` | Nothing | `--network none` |
 
 Gaps and caveats:

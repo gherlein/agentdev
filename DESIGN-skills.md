@@ -90,9 +90,11 @@ a single `-v <staging>:/home/developer/.claude/skills:ro`.
 ## Why a read-only mount, not copy-then-chmod
 
 The obvious alternative is to copy skills into the container and `chmod a-w`. That gives only
-**soft** immutability: the containment-trust suite (`tests/live-containment.sh`) proved the
-agent can reach **container-root via `sudo`** (uid 0 in the user namespace). Container-root can
-`chmod +w` and rewrite its own skills. A **read-only bind mount** cannot be remounted
+**soft** immutability: the containment-trust suite (`tests/live-containment.sh`) proved that an
+agent with sudo reaches **container-root** (uid 0 in the user namespace). Container-root can
+`chmod +w` and rewrite its own skills. Runs are hardened by default now (no sudo,
+`no-new-privileges`), but a run with `"sudo": true` still has container-root, so the read-only
+mount remains the mechanism. A **read-only bind mount** cannot be remounted
 read-write from inside — that needs host-level `CAP_SYS_ADMIN`, which rootless podman +
 `--userns=keep-id` denies. So the RO mount is the only mechanism that makes skills immutable
 against the very agent we sandbox. See [`docs/containment-testing.md`](docs/containment-testing.md).

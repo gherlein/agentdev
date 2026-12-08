@@ -87,6 +87,7 @@ at startup). `agentdev.log` and `stderr.log` sit beside each result for failures
 | `WORKSPACE` | fresh temp dir | Host dir mounted as the agent's workspace. Point it at a repo if the task needs code (note: it is mounted **read-write** and shared by all workers in a run — use a copy per worker if they must not collide) |
 | `CHANNEL_ROOT` | fresh temp dir | Where per-run `in/`,`out/` channels live |
 | `AGENTDEV` | `agentdev` | The binary to invoke (the selftest overrides this) |
+| `ORCH_ALLOW` | `api.anthropic.com` | Space-separated hosts each worker may reach (`network.mode: allowlist`); fully qualified names only |
 
 Credentials come from a `.env`/`.envrc` in the workspace (e.g. `ANTHROPIC_API_KEY=…`);
 the workers are ephemeral (no `mounts.agent_folder`).

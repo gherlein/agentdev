@@ -76,12 +76,14 @@ file's directory.
     "source": ".",            // host folder mounted at /<mount>
     "mount":  "work",         // its name in the container (default: basename of source)
     "mode":   "rw",           // rw | ro
-    "ssh":    true,           // mount host ~/.ssh + forward the agent socket
-    "usb":    true,           // pass /dev/bus/usb
+    "ssh":    false,          // true: ssh-agent socket + ~/.ssh/known_hosts (ro); never key files
+    "usb":    false,          // true: pass /dev/bus/usb
     "files": [ { "source": "~/vault/prod.env", "name": ".env" } ]   // host files bound read-only into the working dir
   },
 
-  "network": { "mode": "off", "allow": [], "log": false, "mitm": false },
+  "network": { "mode": "allowlist", "allow": ["api.anthropic.com"], "log": false, "mitm": false },  // mode required
+
+  "sudo": false,              // true: passwordless sudo inside (default: hardened)
 
   "mounts": {
     "agent_folder": "~/.agentdev/homes/myproject",                  // host dir as the agent home (omit = ephemeral)
@@ -101,7 +103,9 @@ file's directory.
 }
 ```
 
-Every key is optional and takes a built-in default; omit a whole block to accept its defaults.
+Every key but `network.mode` is optional and takes a built-in default; omit a whole block to
+accept its defaults. `network.mode` must be set: a config without it is refused. The defaults are
+the safe side (SSH and USB off, no sudo); see [§8a](#8a-secure-defaults).
 
 ## 5. Interactive vs one-shot
 
@@ -139,10 +143,17 @@ To keep a secret out of your repo, put it in a private host file and inject it w
 
 ## 8. Network isolation
 
-- `off` (default) — full internet.
+`network.mode` is required; there is no default.
+
+- `off` — full internet and LAN.
 - `none` — no network at all.
 - `allowlist` — only `network.allow` destinations, via a filtering proxy sidecar; optional egress
   `log` and per-URL `mitm`. Add your model's host (e.g. `api.anthropic.com`) to `allow`.
+
+SSH works under `allowlist` too: agentdev mounts a read-only ssh config that sends every ssh
+connection through the proxy, so `git push` over SSH reaches allowlisted hosts and is logged. The
+rule must cover port 22 (`github.com` or `github.com:22`; `github.com:443` refuses SSH), and the
+key comes from `workspace.ssh: true`. With `mitm: true`, only port 443 is TLS-terminated.
 
 Under `allowlist`, host names must be **fully qualified**: no LAN shortcuts. Write
 `dgx1.example.lan`, never `dgx1`, and use the same name in `network.allow` and in the URL the agent
@@ -160,8 +171,30 @@ The egress log (`network.log`) is written into the agent home, so set `mounts.ag
 it. The proxy and the sink write to the same file: `CONNECT`/HTTP lines from the proxy, `DNS`,
 `TCP`, `UDP`, `ICMP` lines from the sink. [Network monitoring](network-monitoring.md) explains the
 format, how to tell an agent program's own traffic from the model's, and the settings that quiet
-Claude Code and omp. For an untrusted task, combine `allowlist` with `workspace.mode: "ro"` and
-`workspace.ssh: false` (see [`examples/isolated`](../examples/isolated)).
+Claude Code and omp. For an untrusted task, start from
+[`examples/untrusted`](../examples/untrusted).
+
+## 8a. Secure defaults
+
+What a run gets beyond its workspace is something the config names. Each line is checked in the
+`--dry-run` plan.
+
+- **SSH** (`workspace.ssh`, default `false`): `true` forwards the ssh-agent socket and mounts
+  `~/.ssh/known_hosts` read-only. Key files and `~/.ssh/config` never enter the container.
+- **USB** (`workspace.usb`, default `false`).
+- **Privileges** (`sudo`, default `false`): hardened runs have no sudo, `no-new-privileges`, and no
+  capabilities once the entrypoint hands over to your user. `"sudo": true` restores passwordless
+  sudo and podman's default capabilities, e.g. to `sudo apt-get install` in a session. Plan line:
+  `privileges:`.
+- **Protected host paths:** a mount source that is, is inside, or contains `~/.ssh`, `~/.claude`,
+  `~/.claude.json` or `$CLAUDE_CONFIG_DIR` is refused, symlinks included. An `agent_folder` of
+  `$HOME` is refused for the same reason.
+- **Git lock:** under a writable workspace and every `read_write` folder, git hooks and config are
+  read-only. `git commit` works inside; `git config`, `git remote add`, `git push -u` tracking
+  writes do not. Do those on the host. Plan line: `git lock:`.
+- **Host-run review:** after the run agentdev lists changed Makefiles, `package.json`, `.envrc`,
+  CI workflows, editor tasks, hook-manager scripts and executables in the writable mounts. Read
+  it before running anything on the host. Plan line: `host-run:`.
 
 ## 9. Supported agents
 
@@ -182,6 +215,8 @@ model environment best-effort for now.
   instruction file + `env.example`). `cp -r templates/claude ./agentdev` and edit.
 - `examples/minimal` — the smallest interactive config.
 - `examples/isolated` — a locked-down headless run, as one profile folder (config + `home/`).
+- `examples/untrusted` — the preset for untrusted repos, prompts and skills: allowlist, read-only
+  workspace with one writable output folder, no SSH, no `host_login`, no sudo.
 - `examples/persistent` — a kept home with split history/memory, as one profile folder.
 - `examples/one-shot-orchestrator` — fan many prompts across parallel one-shot runs.
 
@@ -195,3 +230,7 @@ model environment best-effort for now.
 | `Error: agent home is already in use` | Another run holds the same `agent_folder`; wait or remove the orphan container. |
 | one-shot auth fails | Put `ANTHROPIC_API_KEY` in a `.env`/`.envrc` in the workspace (agentdev passes no credentials via config). |
 | `Error: ... not an existing directory/file` | A mount source does not exist; agentdev is fail-closed on mounts. |
+| `Error: network.mode is required` | Add `"network": { "mode": ... }`: `none`, `allowlist` (+ `allow`), or `off`. |
+| `Error: ... exposes a protected host path` | A mount is, is inside, or contains `~/.ssh` or the host claude config. Copy what the agent needs into its own folder. |
+| `sudo: The "no new privileges" flag is set, which prevents sudo from running as root.` | The run is hardened. Set `"sudo": true` for runs that need it. |
+| `error: could not write config file .git/config: Device or resource busy` | The git lock: config is read-only inside. Change it on the host. |

@@ -18,7 +18,7 @@ mkdir -p "$TMP/ws"
 cfg() { cat > "$1"; }   # write a config from stdin
 
 # A minimal valid config pointing at a real workspace.
-minimal() { printf '{"image":"img:test","workspace":{"source":"%s","mount":"work"}}' "$TMP/ws"; }
+minimal() { printf '{"image":"img:test","workspace":{"source":"%s","mount":"work"},"network":{"mode":"off"}}' "$TMP/ws"; }
 
 # dryq FILE ... -> run agentdev --dry-run on FILE, capture to $OUT, return rc.
 OUT=""
@@ -29,7 +29,7 @@ minimal | cfg "$TMP/a.json"
 check "-c explicit path"           '"$AD" -c "$TMP/a.json" --dry-run'
 check "AGENTDEV_CONFIG selects"    'AGENTDEV_CONFIG="$TMP/a.json" "$AD" --dry-run'
 # -c overrides $AGENTDEV_CONFIG
-printf '{"workspace":{"source":"%s","mount":"ovr"}}' "$TMP/ws" | cfg "$TMP/b.json"
+printf '{"workspace":{"source":"%s","mount":"ovr"},"network":{"mode":"off"}}' "$TMP/ws" | cfg "$TMP/b.json"
 dry_env() { OUT="$(AGENTDEV_CONFIG="$TMP/a.json" "$AD" -c "$TMP/b.json" --dry-run 2>&1)"; }
 dry_env
 check "-c overrides AGENTDEV_CONFIG" 'echo "$OUT" | grep -q ":/ovr:"'
@@ -47,6 +47,11 @@ checkn "bad enum rejected"         '"$AD" -c "$TMP/d.json" --dry-run'
 printf '{"workspace":{"source":"/does/not/exist"}}' | cfg "$TMP/e.json"
 checkn "missing workspace rejected" '"$AD" -c "$TMP/e.json" --dry-run'
 
+printf '{"workspace":{"source":"%s"}}' "$TMP/ws" | cfg "$TMP/n.json"
+OUT="$("$AD" -c "$TMP/n.json" --dry-run 2>&1)"
+{ ! "$AD" -c "$TMP/n.json" --dry-run >/dev/null 2>&1 && echo "$OUT" | grep -q "network.mode is required"; } \
+  && ok || bad "missing network.mode rejected" "$OUT"
+
 echo "removed flags give migration errors:"
 minimal | cfg "$TMP/a.json"
 for flag in --clean --net --auth --trust -ro; do
@@ -58,7 +63,7 @@ echo "interactive vs one-shot:"
 minimal | cfg "$TMP/a.json"
 dry "$TMP/a.json"; echo "$OUT" | grep -q "run mode:      interactive" && ok || bad "default interactive"
 printf 'do it\n' > "$TMP/task.md"
-printf '{"workspace":{"source":"%s"},"one-shot":{"agent":"claude","prompt":"task.md"}}' "$TMP/ws" | cfg "$TMP/a.json"
+printf '{"workspace":{"source":"%s"},"network":{"mode":"off"},"one-shot":{"agent":"claude","prompt":"task.md"}}' "$TMP/ws" | cfg "$TMP/a.json"
 dry "$TMP/a.json"; echo "$OUT" | grep -q "run mode:      one-shot" && ok || bad "one-shot block"
 # --prompt forces one-shot on an otherwise-interactive config
 minimal | cfg "$TMP/a.json"
@@ -110,6 +115,12 @@ printf '{"image":"x","workspace":{"source":"."},"host_login":false}' | cfg "$TMP
 check  "host_login false validates"  '$JC validate "$TMP/h2.json"'
 printf '{"image":"x","workspace":{"source":"."},"host_login":"yes"}' | cfg "$TMP/h3.json"
 checkn "host_login string rejected"  '$JC validate "$TMP/h3.json"'
+
+echo "sudo schema:"
+printf '{"image":"x","workspace":{"source":"."},"sudo":true}' | cfg "$TMP/u1.json"
+check  "sudo true validates"         '$JC validate "$TMP/u1.json"'
+printf '{"image":"x","workspace":{"source":"."},"sudo":"yes"}' | cfg "$TMP/u2.json"
+checkn "sudo string rejected"        '$JC validate "$TMP/u2.json"'
 
 echo "mcp file validation:"
 printf '{"mcpServers":{"x":{"command":"true"}}}' > "$TMP/good.json"

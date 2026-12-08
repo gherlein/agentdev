@@ -5,7 +5,7 @@
 #   podman build -t ghcr.io/gherlein/agentdev:latest -f image/Containerfile image/
 #
 # Multi-arch: linux/amd64 and linux/arm64.
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 
 LABEL org.opencontainers.image.title="agentdev" \
       org.opencontainers.image.description="Isolated, config-driven dev container for coding agents (Claude Code, omp, pi), with the herdr orchestrator, Node, Go, Rust, and the full localdev toolset" \
@@ -19,23 +19,31 @@ RUN apt-get update && apt-get install -y \
     sudo curl git unzip build-essential cmake squashfs-tools zip file xxd \
     ffmpeg qpdf imagemagick libpcap-dev jq gosu python3 python3-pip python3-tomli \
     tree tmux mg rsync zoxide keychain direnv ca-certificates zstd less openssh-client \
-    openssl \
+    openssl netcat-openbsd \
     && rm -rf /var/lib/apt/lists/*
 
 # Fetch packages over HTTPS from here on (ca-certificates is now present): plain-HTTP
 # mirror traffic can be filtered in transit (e.g. 403 on aircrack-ng by URL).
 RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources
 
-# pandoc + WeasyPrint runtime deps (markdown -> PDF)
+# pandoc + WeasyPrint runtime deps (markdown -> PDF). WeasyPrint >= 53 needs only
+# Pango + HarfBuzz (no cairo/gdk-pixbuf); this is its documented Debian set.
 RUN apt-get update && apt-get install -y \
-    pandoc libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libcairo2 \
-    libgdk-pixbuf-2.0-0 libffi8 shared-mime-info fonts-dejavu fonts-liberation \
+    pandoc libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
+    shared-mime-info fonts-dejavu fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 
 # --- Node.js LTS via nvm (parity with localdev) -----------------------------
+# Versions marked "latest" below resolve at build time (GitHub /releases/latest
+# redirect, go.dev/VERSION); pin any of them with --build-arg NAME=x.y.z.
 ENV NVM_DIR=/usr/local/nvm
-RUN mkdir -p $NVM_DIR && \
-    curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.0/install.sh | bash && \
+ARG NVM_VERSION=latest
+RUN \
+    if [ "${NVM_VERSION}" = "latest" ]; then \
+      TAG="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/nvm-sh/nvm/releases/latest)" && TAG="${TAG##*/}"; \
+    else TAG="v${NVM_VERSION#v}"; fi && \
+    mkdir -p $NVM_DIR && \
+    curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/${TAG}/install.sh" | bash && \
     . $NVM_DIR/nvm.sh && nvm install --lts && nvm alias default node && nvm use default
 ENV NODE_PATH="$NVM_DIR/versions/node"
 SHELL ["/bin/bash", "-c"]
@@ -62,27 +70,55 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | d
     apt-get update && apt-get install -y gh && rm -rf /var/lib/apt/lists/*
 
 # --- Go + TinyGo -------------------------------------------------------------
-ARG GO_VERSION=1.25.0
+ARG GO_VERSION=latest
 ARG TARGETARCH
-RUN GOARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
-    curl -fsSL https://dl.google.com/go/go${GO_VERSION}.linux-${GOARCH}.tar.gz | \
+RUN set -euo pipefail && \
+    GOARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
+    if [ "${GO_VERSION}" = "latest" ]; then \
+      GOV="$(curl -fsSL 'https://go.dev/VERSION?m=text' | head -n1)"; \
+    else GOV="go${GO_VERSION#go}"; fi && \
+    curl -fsSL "https://dl.google.com/go/${GOV}.linux-${GOARCH}.tar.gz" | \
     tar --no-same-permissions --no-same-owner -xzC /usr/local
 ENV GOROOT=/usr/local/go
 ENV GOPATH=/home/developer/go
 ENV PATH="${GOROOT}/bin:${GOPATH}/bin:${PATH}"
 
-ARG TINYGO_VERSION=0.40.1
-RUN TINYGO_ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
-    curl -fsSL "https://github.com/tinygo-org/tinygo/releases/download/v${TINYGO_VERSION}/tinygo_${TINYGO_VERSION}_${TINYGO_ARCH}.deb" -o /tmp/tinygo.deb && \
+ARG TINYGO_VERSION=latest
+RUN set -euo pipefail && \
+    TINYGO_ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
+    if [ "${TINYGO_VERSION}" = "latest" ]; then \
+      TAG="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/tinygo-org/tinygo/releases/latest)" && TAG="${TAG##*/}"; \
+    else TAG="v${TINYGO_VERSION#v}"; fi && \
+    curl -fsSL "https://github.com/tinygo-org/tinygo/releases/download/${TAG}/tinygo_${TAG#v}_${TINYGO_ARCH}.deb" -o /tmp/tinygo.deb && \
     dpkg -i /tmp/tinygo.deb && rm /tmp/tinygo.deb
+
+# --- emx (latest release .deb, checksum-verified) ----------------------------
+# Latest tag is resolved from the /releases/latest redirect (no API rate limit).
+# Pin with --build-arg EMX_VERSION=x.y.z.
+ARG EMX_VERSION=latest
+RUN set -euo pipefail && \
+    ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
+    REPO="https://github.com/emergingrobotics/emx" && \
+    if [ "${EMX_VERSION}" = "latest" ]; then \
+      TAG="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "${REPO}/releases/latest")" && TAG="${TAG##*/}"; \
+    else TAG="v${EMX_VERSION#v}"; fi && \
+    VER="${TAG#v}" && DEB="emx_${VER}_linux_${ARCH}.deb" && \
+    mkdir -p /tmp/emx && cd /tmp/emx && \
+    curl -fsSL -O "${REPO}/releases/download/${TAG}/${DEB}" && \
+    curl -fsSL -O "${REPO}/releases/download/${TAG}/checksums.txt" && \
+    grep " ${DEB}\$" checksums.txt | sha256sum -c - && \
+    apt-get update && apt-get install -y "./${DEB}" && \
+    cd / && rm -rf /tmp/emx /var/lib/apt/lists/* && command -v emx
 
 # --- non-root developer user -------------------------------------------------
 RUN (groupadd -g 1000 developer 2>/dev/null || groupmod -n developer "$(getent group 1000 | cut -d: -f1)") && \
     (useradd -m -u 1000 -g 1000 -s /bin/bash developer 2>/dev/null || \
-     usermod -l developer -d /home/developer -m "$(getent passwd 1000 | cut -d: -f1)" 2>/dev/null || true) && \
-    echo 'developer ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/agentdev && \
-    chmod 0440 /etc/sudoers.d/agentdev
-RUN mkdir -p /home/developer/go/{bin,src,pkg} && chown -R 1000:1000 /home/developer
+     usermod -l developer -d /home/developer -m "$(getent passwd 1000 | cut -d: -f1)" 2>/dev/null || true)
+# No sudoers entry in the image: the entrypoint grants passwordless sudo only for a run
+# whose config sets "sudo": true. ~/.ssh exists, owned by the user, so a workspace.ssh
+# known_hosts mount lands in a directory ssh accepts.
+RUN mkdir -p /home/developer/go/{bin,src,pkg} /home/developer/.ssh && chmod 0700 /home/developer/.ssh && \
+    chown -R 1000:1000 /home/developer
 
 # --- global npm tooling (parity with localdev) ------------------------------
 RUN . $NVM_DIR/nvm.sh && \
@@ -124,7 +160,7 @@ WORKDIR /home/developer
 
 # --- USB + device access -----------------------------------------------------
 RUN apt-get update && apt-get install -y \
-    udev libusb-1.0-0 libusb-1.0-0-dev usbutils && rm -rf /var/lib/apt/lists/*
+    udev libusb-1.0-0-dev usbutils && rm -rf /var/lib/apt/lists/*
 
 # --- networking, wireless, and SDR tooling (parity with localdev) -----------
 # Preseed wireshark-common so non-root users cannot capture packets.
@@ -133,7 +169,7 @@ RUN echo 'wireshark-common wireshark-common/install-setuid boolean false' | debc
     nmap tshark avahi-utils iw net-tools iproute2 iperf3 aircrack-ng \
     gpsd gpsd-clients hackrf libhackrf-dev rtl-sdr librtlsdr-dev \
     soapysdr-tools soapysdr-module-rtlsdr soapysdr-module-hackrf \
-    libhamlib-utils libhamlib-dev ax25-tools ax25-apps libax25 libpcap-dev \
+    libhamlib-utils libhamlib-dev ax25-tools ax25-apps libpcap-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # --- developer-user tool installs -------------------------------------------
@@ -166,10 +202,14 @@ RUN go install golang.org/x/tools/cmd/goimports@latest && \
     go install github.com/go-delve/delve/cmd/dlv@latest && \
     go install github.com/mark3labs/kit/cmd/kit@latest
 
-# golangci-lint (pinned release tarball + checksum verification)
-ARG GOLANGCI_LINT_VERSION=2.12.2
+# golangci-lint (release tarball + checksum verification)
+ARG GOLANGCI_LINT_VERSION=latest
 RUN set -euo pipefail && \
     ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
+    if [ "${GOLANGCI_LINT_VERSION}" = "latest" ]; then \
+      GOLANGCI_LINT_VERSION="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/golangci/golangci-lint/releases/latest)" && \
+      GOLANGCI_LINT_VERSION="${GOLANGCI_LINT_VERSION##*/v}"; \
+    else GOLANGCI_LINT_VERSION="${GOLANGCI_LINT_VERSION#v}"; fi && \
     A="golangci-lint-${GOLANGCI_LINT_VERSION}-linux-${ARCH}" && \
     SUMS="golangci-lint-${GOLANGCI_LINT_VERSION}-checksums.txt" && \
     BASE="https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_LINT_VERSION}" && \
@@ -206,14 +246,6 @@ RUN curl -L --proto '=https' --tlsv1.2 -sSf \
       cargo-outdated cargo-machete wasm-pack cross && \
     cargo nextest --version && cross --version && \
     rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git"
-
-# gofi UniFi utility (single `gofi` binary; module path differs from repo, so
-# clone + build directly rather than `go install`).
-RUN cd /home/developer && \
-    git clone --depth 1 https://github.com/emergingrobotics/gofi gofi-src && \
-    cd gofi-src && \
-    go build -o "${GOPATH}/bin/gofi" ./utilities/gofi && \
-    cd /home/developer && rm -rf gofi-src && go clean -cache
 
 # host-mounted ~/bin last so container tools win over host binaries
 ENV PATH="${PATH}:/home/developer/bin"
