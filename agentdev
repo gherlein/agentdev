@@ -196,6 +196,10 @@ launch() {
   # Installed before the collectors: they stage copies (skills, mcp configs that may carry
   # API keys, the host login) and later ones can fail closed, which must not leak earlier ones.
   cleanup_run() {
+    # Ignored dispositions are inherited by the podman children, so a Ctrl-C here cannot
+    # abort teardown halfway and orphan sidecars and networks.
+    trap '' INT TERM HUP
+    [[ -n "${SINK_NAME:-}" || -n "${HOSTRUN_STATE:-}" ]] && echo "agentdev: cleaning up..." >&2
     teardown_network
     rm -f "${MOUNTS_TMPFILE:-}"
     rm -rf "${SKILLS_STAGING:-}"

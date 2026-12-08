@@ -189,7 +189,7 @@ and are expected. The rest of the list above is not visible in the config.
 | Mode | Reach | Notes |
 |---|---|---|
 | `off` (default) | Full internet, podman default networking | The default is the least restrictive setting |
-| `allowlist` | Only listed `host`, `host:port`, `*.host`, `host/path` | HTTP(S) only, through a proxy sidecar. Other protocols (git over SSH, raw TCP) are blocked. Path rules for HTTPS need `mitm=true`. |
+| `allowlist` | Only listed `host`, `host:port`, `*.host`, `host/path` | HTTP(S) and SSH, through a proxy sidecar (ssh is pointed at it by a read-only `ProxyCommand`). Other protocols (raw TCP, UDP) are blocked. Path rules for HTTPS need `mitm=true`. |
 | `none` | Nothing | `--network none` |
 
 Gaps and caveats:

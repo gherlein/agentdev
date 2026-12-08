@@ -68,6 +68,9 @@ setup_network() {
       -e "HTTPS_PROXY=http://$PROXY_NAME:$PROXY_PORT" -e "HTTP_PROXY=http://$PROXY_NAME:$PROXY_PORT"
       -e "https_proxy=http://$PROXY_NAME:$PROXY_PORT" -e "http_proxy=http://$PROXY_NAME:$PROXY_PORT"
       -e "NO_PROXY=localhost,127.0.0.1" -e "no_proxy=localhost,127.0.0.1"
+      # ssh ignores HTTPS_PROXY; this sends it through the proxy as a CONNECT, so SSH (git
+      # push over ssh included) is checked against the allowlist and logged like HTTPS.
+      -v "$NET_WORKDIR/ssh_config:/etc/ssh/ssh_config.d/agentdev-proxy.conf:ro"
     )
     if [[ "$NET_MITM" == true ]]; then
       NET_ARGS+=(
@@ -85,6 +88,11 @@ setup_network() {
   mkdir -p "$NET_WORKDIR"
   printf 'nameserver 127.0.0.1\noptions attempts:1 timeout:2\n' > "$NET_WORKDIR/resolv.conf"
   printf '127.0.0.1\tlocalhost %s\n::1\tlocalhost %s\n' "$AGENT_HOSTNAME" "$AGENT_HOSTNAME" > "$NET_WORKDIR/hosts"
+  if [[ "$NET_MODE" == allowlist ]]; then
+    printf 'Host *\n  ProxyCommand nc -X connect -x %s:%s %%h %%p\n' "$PROXY_NAME" "$PROXY_PORT" \
+      > "$NET_WORKDIR/ssh_config"
+    chmod 644 "$NET_WORKDIR/ssh_config"
+  fi
 
   # Egress log: into the agent home if there is one, else ephemeral under NET_WORKDIR. The
   # proxy and the sink append to the same file.
@@ -196,7 +204,7 @@ start_sink() {
 # teardown_network - remove the sidecars and networks. set -u-safe, idempotent.
 teardown_network() {
   [[ -n "${SINK_NAME:-}" ]] && podman rm -f -t 0 "$SINK_NAME" >/dev/null 2>&1 || true
-  [[ -n "${PROXY_NAME:-}" ]] && podman rm -f "$PROXY_NAME" >/dev/null 2>&1 || true
+  [[ -n "${PROXY_NAME:-}" ]] && podman rm -f -t 0 "$PROXY_NAME" >/dev/null 2>&1 || true
   [[ -n "${NET_INT:-}" ]] && podman network rm "$NET_INT" >/dev/null 2>&1 || true
   [[ -n "${NET_EXT:-}" ]] && podman network rm "$NET_EXT" >/dev/null 2>&1 || true
   [[ -n "${NET_WORKDIR:-}" && -d "$NET_WORKDIR" ]] && rm -rf "$NET_WORKDIR" || true

@@ -264,6 +264,13 @@ no sudo. See [Secure defaults](#secure-defaults).
   with optional egress `log` and per-URL `mitm`; add your model's host (e.g. `api.anthropic.com`)
   to `allow`.
 
+**SSH under `allowlist`.** ssh ignores `HTTPS_PROXY`, so agentdev mounts a read-only
+`/etc/ssh/ssh_config.d/agentdev-proxy.conf` that sends every ssh connection through the proxy
+(`ProxyCommand nc -X connect ...`). `git push` over SSH then works for allowlisted hosts and
+is logged like HTTPS. The rule must cover port 22: `github.com` (any port) or `github.com:22`;
+`github.com:443` alone refuses SSH. Pair it with `workspace.ssh: true` for the key. With
+`mitm: true`, only port 443 is TLS-terminated; SSH tunnels pass through raw.
+
 In `allowlist` mode, and in `none` mode with `log: true`, the agent shares the network namespace
 of a second sidecar, the **sink**. The sink answers every DNS lookup with "no such name" (so no
 name reaches a real resolver) and turns every attempt that bypasses the proxy (a direct IP, UDP,

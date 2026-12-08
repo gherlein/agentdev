@@ -1,7 +1,5 @@
 {
   "image": "ghcr.io/gherlein/agentdev:latest",
   "workspace": { "source": ".", "mount": "work" },
-  "//network": "Only the model API is reachable. Add hosts to allow (fully qualified) as tasks need them; \"off\" opens the internet and the LAN.",
-  "network": { "mode": "allowlist", "allow": ["api.anthropic.com"] },
-  "mounts": { "agent_folder": "./.agent-home" }
+  "network": { "mode": "allowlist", "allow": ["api.anthropic.com"] }
 }

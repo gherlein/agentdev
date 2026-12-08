@@ -164,4 +164,49 @@ except OSError:
 ok(answer.endswith(b"slow"),
    "response slower than the connect timeout still delivered (got %r)" % answer[-40:])
 client.close(); slow.close()
+
+
+# --- MITM on: a CONNECT to a non-TLS port (SSH) is tunneled raw, not TLS-terminated ---------
+# An SSH server speaks first; a MITM handshake on that tunnel would break git over ssh.
+BANNER = b"SSH-2.0-fake\r\n"
+sshd = socket.socket(); sshd.bind(("127.0.0.1", 0)); sshd.listen(1)
+ssh_port = sshd.getsockname()[1]
+def _serve_ssh():
+    c, _ = sshd.accept()
+    try:
+        c.sendall(BANNER)
+        c.recv(64)
+    except OSError:
+        pass
+    finally:
+        c.close()
+threading.Thread(target=_serve_ssh, daemon=True).start()
+
+proxy.MITM = True
+proxy._rules = rules("127.0.0.1\n")
+client, proxy_side = socket.socketpair()
+client.settimeout(5)
+threading.Thread(target=proxy.handle, args=(proxy_side,), daemon=True).start()
+client.sendall(("CONNECT 127.0.0.1:%d HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n"
+                % (ssh_port, ssh_port)).encode())
+got = b""
+try:
+    while BANNER not in got:
+        chunk = client.recv(4096)
+        if not chunk:
+            break
+        got += chunk
+except OSError:
+    pass
+ok(got.startswith(b"HTTP/1.1 200"), "MITM on: CONNECT to a non-443 port is accepted")
+ok(BANNER in got, "MITM on: non-443 tunnel is raw, the server's first bytes arrive (got %r)" % got)
+client.close(); sshd.close()
+
+client, proxy_side = socket.socketpair()
+client.settimeout(5)
+threading.Thread(target=proxy.handle, args=(proxy_side,), daemon=True).start()
+client.sendall(b"CONNECT evil.example:22 HTTP/1.1\r\nHost: evil.example:22\r\n\r\n")
+ok(client.recv(4096).startswith(b"HTTP/1.1 403"), "MITM on: unlisted host on port 22 still denied")
+client.close()
+proxy.MITM = False
 print("ALL PROXY LOGIC TESTS PASSED")

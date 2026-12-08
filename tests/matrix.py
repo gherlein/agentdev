@@ -191,6 +191,7 @@ def main():
             ("network off", lambda o: "network:       off" in o),
             ("no proxy", lambda o: "HTTPS_PROXY" not in o),
             ("no sink", lambda o: "container:agentdev-sink-" not in podman_line(o)),
+            ("no ssh proxy config", lambda o: "agentdev-proxy.conf" not in podman_line(o)),
         ])
         positive("none", {**base, "network": {"mode": "none"}}, root, home, [
             ("--network none", lambda o: "--network none" in podman_line(o)),
@@ -203,6 +204,7 @@ def main():
             ("hosts file names the agent's host", lambda o: "/etc/hosts:ro" in podman_line(o)
                                                         and "--hostname agentdev" in podman_line(o)),
             ("no proxy", lambda o: "HTTPS_PROXY" not in podman_line(o)),
+            ("no ssh proxy config", lambda o: "agentdev-proxy.conf" not in podman_line(o)),
             ("plan names the sink", lambda o: "network:       none (sink: every attempt logged" in o),
         ])
         positive("allowlist", {**base, "network": {"mode": "allowlist", "allow": ["api.anthropic.com"], "log": True}},
@@ -215,6 +217,8 @@ def main():
             ("fixed hostname", lambda o: "--hostname agentdev" in podman_line(o)),
             ("allow printed", lambda o: "api.anthropic.com" in o),
             ("plan names the sink", lambda o: "via proxy sidecar and sink" in o),
+            ("ssh sent through the proxy", lambda o:
+                "/etc/ssh/ssh_config.d/agentdev-proxy.conf:ro" in podman_line(o)),
         ])
         positive("allowlist, no log", {**base, "network": {"mode": "allowlist", "allow": ["api.anthropic.com"]}},
                  root, home, [

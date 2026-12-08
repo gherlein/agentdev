@@ -21,7 +21,8 @@ Modes:
     tunnel, so such a rule is refused for HTTPS unless MITM is on.
   - MITM ($PROXY_MITM=1, with $PROXY_CA_CERT/$PROXY_CA_KEY): HTTPS is terminated
     and the full URL (host + path) is matched. Requires the agent to trust the
-    CA (agentdev injects it via its CA passthrough).
+    CA (agentdev injects it via its CA passthrough). Only CONNECTs to port 443
+    are terminated; tunnels to other ports (SSH on 22) stay raw, host[:port]-checked.
 
 Every decision is appended to $PROXY_LOG_FILE as:  ISO8601<TAB>ALLOW|DENY<TAB>METHOD<TAB>host:port<TAB>path
 """
@@ -106,6 +107,8 @@ ALLOW_FILE = os.environ.get("PROXY_ALLOW_FILE", "/etc/agentdev/allow.txt")
 LOG_FILE = os.environ.get("PROXY_LOG_FILE", "")
 PORT = int(os.environ.get("PROXY_PORT", "8080"))
 MITM = os.environ.get("PROXY_MITM", "0") == "1"
+# CONNECT ports whose tunnels MITM terminates as TLS.
+MITM_PORTS = (443,)
 CA_CERT = os.environ.get("PROXY_CA_CERT", "")
 CA_KEY = os.environ.get("PROXY_CA_KEY", "")
 
@@ -222,8 +225,10 @@ def handle(client):
                 line = _recv_line(client)
                 if line in (b"\r\n", b"\n", b""):
                     break
-            if MITM:
+            if MITM and port in MITM_PORTS:
                 return handle_connect_mitm(client, host, port)
+            # Any other port is tunneled raw even with MITM on: SSH and other non-TLS
+            # protocols cannot be terminated, and a path rule never matches a tunnel.
             allowed, reason = decide(_rules, host, port, None)
             log("ALLOW" if allowed else "DENY", "CONNECT", host, port, None)
             if not allowed:

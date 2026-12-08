@@ -1,0 +1,6 @@
+{
+  "image": "ghcr.io/gherlein/agentdev:latest",
+  "workspace": { "source": ".", "mount": "work" },
+  "network": { "mode": "allowlist", "allow": ["api.anthropic.com", "platform.claude.com", "github.com"], "log": true },
+  "host_login": true
+}

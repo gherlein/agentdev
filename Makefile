@@ -2,7 +2,7 @@
 # targets build the container image, run tests, lint, and install the launcher.
 
 IMAGE      ?= ghcr.io/gherlein/agentdev:latest
-GO_VERSION ?= 1.25.0
+GO_VERSION ?= latest
 PREFIX     ?= $(HOME)/.local
 BINDIR     := $(PREFIX)/bin
 

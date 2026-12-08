@@ -150,6 +150,11 @@ To keep a secret out of your repo, put it in a private host file and inject it w
 - `allowlist` — only `network.allow` destinations, via a filtering proxy sidecar; optional egress
   `log` and per-URL `mitm`. Add your model's host (e.g. `api.anthropic.com`) to `allow`.
 
+SSH works under `allowlist` too: agentdev mounts a read-only ssh config that sends every ssh
+connection through the proxy, so `git push` over SSH reaches allowlisted hosts and is logged. The
+rule must cover port 22 (`github.com` or `github.com:22`; `github.com:443` refuses SSH), and the
+key comes from `workspace.ssh: true`. With `mitm: true`, only port 443 is TLS-terminated.
+
 Under `allowlist`, host names must be **fully qualified**: no LAN shortcuts. Write
 `dgx1.example.lan`, never `dgx1`, and use the same name in `network.allow` and in the URL the agent
 calls (e.g. `ANTHROPIC_BASE_URL`). The proxy sidecar resolves names on a podman bridge network that

@@ -291,9 +291,21 @@ if [[ "$HAVE_NET" == yes ]]; then
   grep -q DENIED_BLOCKED <<<"$out" && ok "non-allowlisted host blocked" || bad "non-allowlisted host blocked" "$out"
   if grep -q ALLOWED_OK <<<"$out"; then ok "allowlisted host reachable"
   else skip "allowlisted host reachable (no upstream egress in this environment)"; fi
+
+  echo "ssh through the allowlist proxy:"
+  # No key is offered, so reaching GitHub ends in "Permission denied (publickey)": proof the
+  # SSH handshake crossed the proxy. The unlisted host must not get that far.
+  out=$(adev '{"network":{"mode":"allowlist","allow":["github.com:22"]}}' -- bash -lc '
+    o="-o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=12"
+    ssh $o -T git@github.com 2>&1 | grep -q "Permission denied (publickey)" && echo SSH_ALLOWED_OK || echo SSH_ALLOWED_FAIL
+    ssh $o -T git@gitlab.com 2>&1 | grep -q "Permission denied (publickey)" && echo SSH_DENIED_REACHED || echo SSH_DENIED_BLOCKED')
+  grep -q SSH_DENIED_BLOCKED <<<"$out" && ok "ssh to a non-allowlisted host blocked" || bad "ssh to a non-allowlisted host blocked" "$out"
+  if grep -q SSH_ALLOWED_OK <<<"$out"; then ok "ssh to an allowlisted host crosses the proxy"
+  else bad "ssh to an allowlisted host crosses the proxy" "$out"; fi
 else
   skip "network isolation (host offline)"
   skip "network allowlist (host offline)"
+  skip "ssh through the allowlist proxy (host offline)"
 fi
 
 echo "test cleanup is scoped (never touches the operator's own sessions):"
