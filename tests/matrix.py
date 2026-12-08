@@ -13,6 +13,8 @@ Groups:
   G6  skills
   G7  mcp
   G8  host_login (stage the host claude login; never mount the live file)
+  G9  secure defaults (network.mode required, ssh/usb off, hardened privileges,
+      protected host paths, git lock, host-run review)
 
 Run directly or via `make test`. Exit status is non-zero if any case fails.
 """
@@ -100,7 +102,8 @@ def main():
     try:
         home, ws = make_fixtures(root)
         P = lambda *a: os.path.join(root, *a)
-        base = {"workspace": {"source": ws, "mount": "work"}}
+        NET_OFF = {"network": {"mode": "off"}}
+        base = {"workspace": {"source": ws, "mount": "work"}, **NET_OFF}
 
         print("G1  interactive vs one-shot")
         positive("interactive default", dict(base), root, home, [
@@ -123,25 +126,25 @@ def main():
             ])
 
         print("G2  workspace")
-        positive("mount name -> /name and workdir", {"workspace": {"source": ws, "mount": "proj"}},
+        positive("mount name -> /name and workdir", {"workspace": {"source": ws, "mount": "proj"}, **NET_OFF},
                  root, home, [
             ("mounts at /proj", lambda o: ":/proj:rw" in podman_line(o)),
             ("-w /proj", lambda o: "-w /proj" in podman_line(o)),
             ("enc -proj", lambda o: "enc: -proj" in o),
         ])
-        positive("mount defaults to basename", {"workspace": {"source": ws}}, root, home, [
+        positive("mount defaults to basename", {"workspace": {"source": ws}, **NET_OFF}, root, home, [
             ("mounts at /ws", lambda o: ":/ws:rw" in podman_line(o)),
         ])
-        positive("mode ro", {"workspace": {"source": ws, "mount": "work", "mode": "ro"}}, root, home, [
+        positive("mode ro", {"workspace": {"source": ws, "mount": "work", "mode": "ro"}, **NET_OFF}, root, home, [
             ("workspace ro", lambda o: ":/work:ro" in podman_line(o)),
         ])
-        positive("ssh/usb off", {"workspace": {"source": ws, "mount": "work", "ssh": False, "usb": False}},
+        positive("ssh/usb off", {"workspace": {"source": ws, "mount": "work", "ssh": False, "usb": False}, **NET_OFF},
                  root, home, [
             ("no .ssh mount", lambda o: "/.ssh:" not in podman_line(o)),
             ("no usb device", lambda o: "/dev/bus/usb" not in podman_line(o)),
         ])
         positive("workspace.files inject", {"workspace": {"source": ws, "mount": "work",
-                 "files": [{"source": P("secret.env"), "name": ".env"}]}}, root, home, [
+                 "files": [{"source": P("secret.env"), "name": ".env"}]}, **NET_OFF}, root, home, [
             ("file bound ro into /work", lambda o: ":/work/.env:ro" in podman_line(o)),
         ])
 
@@ -236,9 +239,9 @@ def main():
                  "no separable history folder")
         negative("one-shot no prompt", {**base, "one-shot": {"agent": "claude"}}, root, home,
                  "needs a prompt")
-        negative("mount name with slash", {"workspace": {"source": ws, "mount": "a/b"}}, root, home,
+        negative("mount name with slash", {"workspace": {"source": ws, "mount": "a/b"}, **NET_OFF}, root, home,
                  "single path segment")
-        negative("system-path mount name", {"workspace": {"source": ws, "mount": "etc"}}, root, home,
+        negative("system-path mount name", {"workspace": {"source": ws, "mount": "etc"}, **NET_OFF}, root, home,
                  "collides with a system path")
         negative("missing read_only source", {**base, "mounts": {"read_only": [{"src": P("nope"), "dest": "/x"}]}},
                  root, home, "not an existing directory")
@@ -412,6 +415,161 @@ def main():
               rc != 0 and "no claude login found" in out, out)
         check("host_login missing login (real run): no staging left in TMPDIR",
               os.listdir(P("leaktmp")) == [], "left: " + " ".join(os.listdir(P("leaktmp"))))
+
+        print("G9  secure defaults")
+        ws_only = {"workspace": {"source": ws, "mount": "work"}}
+        negative("network.mode required", dict(ws_only), root, home, "network.mode is required")
+        negative("network.mode required (block without mode)",
+                 {**ws_only, "network": {"allow": ["api.anthropic.com"]}}, root, home,
+                 "network.mode is required")
+
+        # A fake host ssh setup: a private key, known_hosts, and a live agent socket.
+        import socket
+        host_ssh = os.path.join(home, ".ssh")
+        os.makedirs(host_ssh, exist_ok=True)
+        with open(os.path.join(host_ssh, "id_ed25519"), "w") as fh:
+            fh.write("FAKE-PRIVATE-KEY\n")
+        with open(os.path.join(host_ssh, "known_hosts"), "w") as fh:
+            fh.write("github.com ssh-ed25519 AAAA\n")
+        agent_sock_path = P("agent.sock")
+        agent_sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        agent_sock.bind(agent_sock_path)
+        ssh_env = {"SSH_AUTH_SOCK": agent_sock_path}
+        positive("ssh off by default", dict(base), root, home, [
+            ("no agent socket", lambda o: "/ssh-agent" not in podman_line(o)),
+            ("no .ssh mount", lambda o: "/home/developer/.ssh" not in podman_line(o)),
+            ("plan ssh=false", lambda o: "workspace:     ssh=false " in o),
+        ], extra_env=ssh_env)
+        positive("usb off by default", dict(base), root, home, [
+            ("no usb device", lambda o: "/dev/bus/usb" not in podman_line(o)),
+            ("plan usb=false", lambda o: "usb=false" in line(o, "workspace:     ssh=")),
+        ])
+        ssh_on = {"workspace": {"source": ws, "mount": "work", "ssh": True}, **NET_OFF}
+        positive("ssh on: socket + known_hosts only", ssh_on, root, home, [
+            ("agent socket forwarded", lambda o: f"{agent_sock_path}:/ssh-agent" in podman_line(o)),
+            ("known_hosts ro", lambda o: f"{host_ssh}/known_hosts:/home/developer/.ssh/known_hosts:ro" in podman_line(o)),
+            ("~/.ssh dir never mounted", lambda o: f"{host_ssh}:" not in podman_line(o)),
+            ("private key never mounted", lambda o: "id_ed25519" not in podman_line(o)),
+        ], extra_env=ssh_env)
+        os.remove(os.path.join(host_ssh, "known_hosts"))
+        positive("ssh on, no known_hosts", ssh_on, root, home, [
+            ("agent socket forwarded", lambda o: "/ssh-agent" in podman_line(o)),
+            ("no known_hosts mount", lambda o: "known_hosts" not in podman_line(o)),
+        ], extra_env=ssh_env)
+        agent_sock.close()
+
+        positive("hardened by default", dict(base), root, home, [
+            ("starts as container root for the entrypoint", lambda o: "--user 0" in podman_line(o)),
+            ("no-new-privileges", lambda o: "--security-opt no-new-privileges" in podman_line(o)),
+            ("all caps dropped", lambda o: "--cap-drop all" in podman_line(o)),
+            ("entrypoint caps only", lambda o: all(f"--cap-add {c}" in podman_line(o)
+                for c in ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"))),
+            ("no other caps", lambda o: podman_line(o).count("--cap-add ") == 5),
+            ("sudo not enabled", lambda o: "AGENTDEV_SUDO" not in podman_line(o)),
+            ("plan says hardened", lambda o: "hardened" in line(o, "privileges:")),
+        ])
+        positive("sudo opt-in", {**base, "sudo": True}, root, home, [
+            ("starts as container root", lambda o: "--user 0" in podman_line(o)),
+            ("sudo enabled for the entrypoint", lambda o: "AGENTDEV_SUDO=1" in podman_line(o)),
+            ("no no-new-privileges", lambda o: "no-new-privileges" not in podman_line(o)),
+            ("no cap drop", lambda o: "--cap-drop" not in podman_line(o)),
+            ("plan says sudo", lambda o: "sudo" in line(o, "privileges:")),
+        ])
+        positive("sudo false is hardened", {**base, "sudo": False}, root, home, [
+            ("no-new-privileges", lambda o: "--security-opt no-new-privileges" in podman_line(o)),
+        ])
+        negative("sudo must be a bool", {**base, "sudo": "yes"}, root, home, "sudo: must be true or false")
+
+        # Protected host paths: never bind-mounted, whether named directly, from inside, or
+        # by mounting a folder that contains them.
+        host_claude = os.path.join(home, ".claude")
+        os.makedirs(os.path.join(host_claude, "projects", "x"), exist_ok=True)
+        with open(os.path.join(home, ".claude.json"), "w") as fh:
+            fh.write("{}\n")
+        os.makedirs(os.path.join(home, ".sshx"), exist_ok=True)
+        with open(os.path.join(host_ssh, "prompt.md"), "w") as fh:
+            fh.write("do it\n")
+        PROT = "exposes a protected host path"
+        negative("protected: workspace is $HOME", {**NET_OFF, "workspace": {"source": home, "mount": "work"}},
+                 root, home, PROT)
+        negative("protected: read_only ~/.ssh", {**base, "mounts": {"read_only": [{"src": host_ssh, "dest": "/k"}]}},
+                 root, home, PROT)
+        negative("protected: read_write inside ~/.claude", {**base, "mounts": {"read_write": [
+                 {"src": os.path.join(host_claude, "projects"), "dest": "/p"}]}}, root, home, PROT)
+        negative("protected: read_only ancestor of $HOME", {**base, "mounts": {"read_only": [{"src": root, "dest": "/r"}]}},
+                 root, home, PROT)
+        negative("protected: agent_folder is $HOME", {**base, "mounts": {"agent_folder": home}}, root, home, PROT)
+        negative("protected: history inside ~/.claude", {**base, "mounts": {
+                 "history": os.path.join(host_claude, "projects", "x")}}, root, home, PROT)
+        negative("protected: workspace.files private key", {**NET_OFF, "workspace": {"source": ws, "mount": "work",
+                 "files": [{"source": os.path.join(host_ssh, "id_ed25519"), "name": "k"}]}}, root, home, PROT)
+        negative("protected: workspace.files ~/.claude.json", {**NET_OFF, "workspace": {"source": ws, "mount": "work",
+                 "files": [{"source": os.path.join(home, ".claude.json"), "name": "c.json"}]}}, root, home, PROT)
+        negative("protected: prompt inside ~/.ssh", {**base, "one-shot": {"agent": "claude",
+                 "prompt": os.path.join(host_ssh, "prompt.md")}}, root, home, PROT)
+        negative("protected: CLAUDE_CONFIG_DIR", {**base, "mounts": {"read_only": [{"src": P("altcfg"), "dest": "/a"}]}},
+                 root, home, PROT, extra_env={"CLAUDE_CONFIG_DIR": P("altcfg")})
+        os.symlink(host_ssh, P("ssh-link"))
+        negative("protected: symlink to ~/.ssh", {**base, "mounts": {"read_only": [{"src": P("ssh-link"), "dest": "/k"}]}},
+                 root, home, PROT)
+        positive("not protected: sibling name ~/.sshx", {**base, "mounts": {"read_only": [
+                 {"src": os.path.join(home, ".sshx"), "dest": "/x"}]}}, root, home, [
+            ("mounted", lambda o: f"{home}/.sshx:/x:ro" in podman_line(o)),
+        ])
+
+        # Git lock: every git dir under a writable mount gets read-only hooks and config.
+        def mkgitdir(gd, hooks=True, worktree_config=False):
+            os.makedirs(gd, exist_ok=True)
+            if hooks:
+                os.makedirs(os.path.join(gd, "hooks"), exist_ok=True)
+            for name in ("config", "HEAD") + (("config.worktree",) if worktree_config else ()):
+                with open(os.path.join(gd, name), "w") as fh:
+                    fh.write("x\n")
+        gws = P("gitws")
+        mkgitdir(os.path.join(gws, ".git"), worktree_config=True)
+        mkgitdir(os.path.join(gws, "sub", ".git"))
+        mkgitdir(os.path.join(gws, ".git", "modules", "m"))
+        mkgitdir(os.path.join(gws, "nohooks", ".git"), hooks=False)
+        os.makedirs(os.path.join(gws, "wt"), exist_ok=True)
+        with open(os.path.join(gws, "wt", ".git"), "w") as fh:
+            fh.write("gitdir: /elsewhere/.git/worktrees/wt\n")
+        gbase = {"workspace": {"source": gws, "mount": "work"}, **NET_OFF}
+        def ro(host_rel, cont_rel):
+            return f"{gws}/{host_rel}:/work/{cont_rel}:ro"
+        positive("git lock on a rw workspace", gbase, root, home, [
+            ("hooks ro", lambda o: ro(".git/hooks", ".git/hooks") in podman_line(o)),
+            ("config ro", lambda o: ro(".git/config", ".git/config") in podman_line(o)),
+            ("config.worktree ro", lambda o: ro(".git/config.worktree", ".git/config.worktree") in podman_line(o)),
+            ("nested repo hooks ro", lambda o: ro("sub/.git/hooks", "sub/.git/hooks") in podman_line(o)),
+            ("nested repo config ro", lambda o: ro("sub/.git/config", "sub/.git/config") in podman_line(o)),
+            ("submodule hooks ro", lambda o: ro(".git/modules/m/hooks", ".git/modules/m/hooks") in podman_line(o)),
+            ("submodule config ro", lambda o: ro(".git/modules/m/config", ".git/modules/m/config") in podman_line(o)),
+            ("missing hooks dir still locked", lambda o: ro("nohooks/.git/hooks", "nohooks/.git/hooks") in podman_line(o)),
+            ("gitdir file noted, not mounted", lambda o: "wt/.git" in o and ro("wt/.git", "wt/.git") not in podman_line(o)),
+            ("plan line counts git dirs", lambda o: "4 git dir(s)" in line(o, "git lock:")),
+        ])
+        positive("no git lock on a ro workspace", {**gbase, "workspace": {"source": gws, "mount": "work", "mode": "ro"}},
+                 root, home, [
+            ("no hooks mount", lambda o: "/.git/hooks:" not in podman_line(o)),
+            ("plan says none", lambda o: "none" in line(o, "git lock:")),
+        ])
+        positive("git lock on a read_write mount", {**base, "mounts": {"read_write": [{"src": gws, "dest": "/out"}]}},
+                 root, home, [
+            ("hooks ro at the dest", lambda o: f"{gws}/.git/hooks:/out/.git/hooks:ro" in podman_line(o)),
+            ("config ro at the dest", lambda o: f"{gws}/.git/config:/out/.git/config:ro" in podman_line(o)),
+        ])
+        positive("host-run review on a rw workspace", gbase, root, home, [
+            ("review names the workspace", lambda o: gws in line(o, "host-run:")),
+        ])
+        positive("host-run review covers read_write", {**base, "workspace": {"source": ws, "mount": "work", "mode": "ro"},
+                 "mounts": {"read_write": [{"src": P("out"), "dest": "/out"}]}}, root, home, [
+            ("review names the read_write folder", lambda o: P("out") in line(o, "host-run:")),
+            ("ro workspace not reviewed", lambda o: ws + " " not in line(o, "host-run:") + " "),
+        ])
+        positive("host-run review off when nothing is writable",
+                 {**base, "workspace": {"source": ws, "mount": "work", "mode": "ro"}}, root, home, [
+            ("plan says nothing writable", lambda o: "nothing writable" in line(o, "host-run:")),
+        ])
 
         print(f"\nMATRIX: {PASS} passed, {FAIL} failed")
         return 1 if FAIL else 0

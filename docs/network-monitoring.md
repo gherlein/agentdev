@@ -29,8 +29,9 @@ a program that phones home, you want a line in a log, not a failure nobody saw.
 Every `allowlist` run, and every `none` run with `network.log: true`, now has a second sidecar:
 the **sink** (`image/sink.py`, run from the same image as the proxy). The agent does not get a
 network of its own; it **joins the sink's network namespace** (`podman run --network
-container:<sink>`). The sink holds `NET_ADMIN` and `NET_RAW`; the agent never does, so the agent,
-even as root through `sudo`, cannot change what the sink set up.
+container:<sink>`). The sink holds `NET_ADMIN` and `NET_RAW`; the agent never does, so the agent
+cannot change what the sink set up: by default it has no sudo and no capabilities at all, and
+even a run with `"sudo": true`, as root through `sudo`, cannot.
 
 ```mermaid
 flowchart LR

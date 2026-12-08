@@ -59,6 +59,7 @@ A top-level array of paths to MCP config files on the host:
 {
   "image": "agentdev:latest",
   "workspace": { "source": ".", "mount": "ws" },
+  "network": { "mode": "allowlist", "allow": ["api.anthropic.com"] },
   "mcp": [
     "~/.config/agentdev/mcp/codebase-memory.json",
     "./ci-servers.json"

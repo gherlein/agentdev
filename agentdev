@@ -60,6 +60,28 @@ removed_flag() {
   exit 1
 }
 
+# The capabilities the entrypoint needs as container root to remap the developer user to
+# the host UID/GID (usermod, chown), create the host-home symlink, and drop to that user
+# (gosu). Once it has dropped, the agent's process holds none of them.
+ENTRYPOINT_CAPS=(CHOWN DAC_OVERRIDE FOWNER SETUID SETGID)
+
+# privilege_args - podman flags for the agent's privileges. The container always starts as
+# container root so the entrypoint can remap the user and then drop to it with gosu.
+# Default (hardened): every capability except ENTRYPOINT_CAPS is dropped, no-new-privileges
+# stops setuid binaries (sudo, newuidmap) from regaining any, and the entrypoint removes
+# the sudoers entry. sudo: true restores passwordless sudo and podman's default
+# capabilities for runs that need to install packages inside.
+privilege_args() {
+  PRIV_ARGS=(--user 0)
+  if [[ "$SUDO" == true ]]; then
+    PRIV_ARGS+=(-e AGENTDEV_SUDO=1)
+    return 0
+  fi
+  PRIV_ARGS+=(--security-opt no-new-privileges --cap-drop all)
+  local cap
+  for cap in "${ENTRYPOINT_CAPS[@]}"; do PRIV_ARGS+=(--cap-add "$cap"); done
+}
+
 # new_run_id - a unique id for this run's network objects.
 new_run_id() { printf '%s-%s\n' "$(date -u +%Y%m%dT%H%M%S)" "$(head -c4 /dev/urandom | od -An -tx1 | tr -d ' \n')"; }
 
@@ -152,6 +174,7 @@ launch() {
     [[ -n "$PROMPT_FILE" ]] || { echo "Error: a one-shot run needs a prompt (one-shot.prompt or --prompt <file>)." >&2; exit 1; }
     [[ -f "$PROMPT_FILE" && -r "$PROMPT_FILE" ]] || { echo "Error: prompt file not found or unreadable: $PROMPT_FILE" >&2; exit 1; }
     PROMPT_FILE="$(realpath "$PROMPT_FILE")"
+    assert_not_protected "$PROMPT_FILE" "prompt file"
     PROMPT_MOUNT=(-v "$PROMPT_FILE:/home/developer/.agentdev-prompt:ro")
     # The headless COMMAND is built after the mount plan, so it can carry the mcp flags
     # that collect_mcp computes (see below).
@@ -179,6 +202,10 @@ launch() {
     rm -rf "${MCP_STAGING:-}"
     rm -f "${CIDFILE:-}"
     host_login_cleanup
+    if [[ -n "${HOSTRUN_STATE:-}" ]]; then
+      python3 -I "$LIBDIR/hostrun.py" report "$HOSTRUN_STATE" >&2
+      rm -f "$HOSTRUN_STATE"
+    fi
   }
   trap cleanup_run EXIT
 
@@ -224,12 +251,13 @@ launch() {
 
   # Egress isolation (off | none | allowlist).
   setup_network
+  privilege_args
 
   local PODMAN_ARGS=(
     run --rm --pull=missing "${TTY[@]}"
     "${NAME_LABEL[@]}"
     "${NET_ARGS[@]}"
-    "${USERNS[@]}" "${USB[@]}" "${DEVICE_MOUNTS[@]}"
+    "${USERNS[@]}" "${PRIV_ARGS[@]}" "${USB[@]}" "${DEVICE_MOUNTS[@]}"
     "${WORKSPACE_MOUNT[@]}"
     "${HOME_MOUNTS[@]}"
     "${SKILLS_MOUNT[@]}"
@@ -287,6 +315,21 @@ launch() {
       echo "network:       $NET_MODE"
     fi
     echo "workspace:     ssh=$WS_SSH  usb=$WS_USB"
+    if [[ "$SUDO" == true ]]; then
+      echo "privileges:    sudo enabled (passwordless sudo; podman's default capabilities; no no-new-privileges)"
+    else
+      echo "privileges:    hardened (no sudo; no-new-privileges; all capabilities dropped but ${ENTRYPOINT_CAPS[*]}, which the entrypoint gives up)"
+    fi
+    if [[ "$GIT_LOCK_COUNT" -gt 0 ]]; then
+      echo "git lock:      $GIT_LOCK_COUNT git dir(s): hooks and config read-only"
+    else
+      echo "git lock:      none (no git dir under a writable mount)"
+    fi
+    if [[ ${#HOSTRUN_ROOTS[@]} -gt 0 ]]; then
+      echo "host-run:      after the run, report changed build/hook/executable files in ${HOSTRUN_ROOTS[*]}"
+    else
+      echo "host-run:      no review (nothing writable)"
+    fi
     echo
     echo "# podman command:"
     printf 'podman'; printf ' %q' "${PODMAN_ARGS[@]}"; echo
@@ -297,6 +340,13 @@ launch() {
 
   if [[ "$RUN_MODE" == interactive ]] && mcp_wanted; then
     echo "mcp: ${MCP_FILES_LIST:-deny-all} staged read-only at $MCP_DEST; run 'claude \$AGENTDEV_MCP_ARGS ...' to use the allowlist." >&2
+  fi
+
+  # Snapshot the files a writable mount could change that later run on the host, so the
+  # EXIT trap can report what the run changed (lib/hostrun.py).
+  if [[ ${#HOSTRUN_ROOTS[@]} -gt 0 ]]; then
+    HOSTRUN_STATE="$(mktemp)"
+    python3 -I "$LIBDIR/hostrun.py" snapshot "$HOSTRUN_STATE" "${HOSTRUN_ROOTS[@]}"
   fi
 
   # A signal to agentdev (timeout, kill, a wrapper's Ctrl-C) must stop the container. podman

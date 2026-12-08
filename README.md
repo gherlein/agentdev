@@ -150,6 +150,11 @@ agentdev --dry-run          # print the settled plan
 agentdev                    # no one-shot block -> a shell; run `claude` inside
 ```
 
+The templates reach only the model API (`network.mode: "allowlist"` with `api.anthropic.com`).
+Add the hosts a task needs to `network.allow`, or set `"off"` deliberately for full internet;
+there is no default. See [Secure defaults](#secure-defaults) for what else is off until you turn
+it on.
+
 The command line is tiny — the config file carries everything:
 
 | Flag | Effect |
@@ -178,14 +183,16 @@ itself, headless, then exit. Here's a whole file; each block is explained below 
     "source": ".",                 // host folder to mount
     "mount":  "work",              // its name in the container -> /work   (default: basename of source)
     "mode":   "rw",                // rw | ro
-    "ssh":    true,                // mount host ~/.ssh + forward the agent socket
-    "usb":    true,                // pass /dev/bus/usb
+    "ssh":    false,               // true: forward the ssh-agent socket + ~/.ssh/known_hosts (ro); never key files
+    "usb":    false,               // true: pass /dev/bus/usb
     "files": [                     // host files dropped INTO the working folder, read-only, by a chosen name
       { "source": "~/vault/prod.env", "name": ".env" }
     ]
   },
 
-  "network": { "mode": "off", "allow": [], "log": false, "mitm": false },  // off | none | allowlist
+  "network": { "mode": "allowlist", "allow": ["api.anthropic.com"], "log": false, "mitm": false },  // mode REQUIRED: off | none | allowlist
+
+  "sudo": false,                                                          // true: passwordless sudo inside (default: hardened, no sudo)
 
   "mounts": {
     "agent_folder": "~/.agentdev/homes/myproject",                        // host dir mounted as the agent's home (omit = ephemeral)
@@ -215,15 +222,22 @@ itself, headless, then exit. Here's a whole file; each block is explained below 
 }
 ```
 
-Every key is optional and takes a built-in default; omit a whole block to accept its defaults.
+Every key but `network.mode` is optional and takes a built-in default; omit a whole block to
+accept its defaults. `network.mode` has no default: a config without it is refused, so a run
+never gets the internet by leaving a key out. The defaults are the safe side: SSH and USB off,
+no sudo. See [Secure defaults](#secure-defaults).
 
 ### workspace — the project folder, named, plus injected files
 
 - `source` — the host folder to mount; it appears at `/<mount>` and the agent starts there.
 - `mount` — the container-side name for that folder (default: the source's basename).
 - `mode` — `rw` or `ro`.
-- `ssh` — passes your host `~/.ssh` keys and the agent socket into the container.
-- `usb` — passes `/dev/bus/usb` into the container.
+- `ssh` — off by default. `true` forwards your ssh-agent socket and mounts `~/.ssh/known_hosts`
+  read-only. Your private key files and `~/.ssh/config` never enter the container: the agent can
+  sign with the keys loaded in your agent while the run lasts, but cannot copy them. For a
+  narrower grant, run a separate `ssh-agent` holding one deploy key and launch agentdev with its
+  `SSH_AUTH_SOCK`.
+- `usb` — off by default. `true` passes `/dev/bus/usb` into the container.
 - `files` — each `{source, name}` bind-mounts a host file into the working directory, read-only,
   under a name you choose, so you can **inject a `.env` or `.envrc` from anywhere on the host
   without it ever living in the project tree**.
@@ -242,7 +256,9 @@ Every key is optional and takes a built-in default; omit a whole block to accept
 
 ### network
 
-- `off` — full internet (the default).
+`network.mode` is required.
+
+- `off` — full internet and LAN.
 - `none` — no network at all.
 - `allowlist` — only `network.allow` destinations are reachable, via a filtering proxy sidecar,
   with optional egress `log` and per-URL `mitm`; add your model's host (e.g. `api.anthropic.com`)
@@ -416,12 +432,54 @@ the mounted home.
 To keep a run connector-free, authenticate with an API key via `.env` (no subscription login).
 See [`docs/managing-context-and-memory.md`](./docs/managing-context-and-memory.md).
 
+## Secure defaults
+
+A hijacked agent does not need a kernel exploit to hurt you; it uses whatever the run hands it.
+agentdev hands it as little as possible by default, and every opening is a key you write.
+
+| Way out | Default | To open it |
+|---|---|---|
+| Network | **no default**: the config must set `network.mode` | `off` (internet + LAN), `allowlist` (named hosts), `none` |
+| SSH | off; when on, only the agent socket and `known_hosts` | `workspace.ssh: true` |
+| USB | off | `workspace.usb: true` |
+| Root inside the container | none: no sudo, `no-new-privileges`, capabilities dropped | `"sudo": true` |
+| Your credentials as mounts | refused: no mount may be, be inside, or contain `~/.ssh`, `~/.claude`, `~/.claude.json`, `$CLAUDE_CONFIG_DIR` | not possible; use `workspace.ssh` or `host_login` |
+| Git hooks and config in a writable mount | read-only | not possible; run git config changes on the host |
+| Other host-run files in a writable mount | reviewed after the run | always on |
+
+**Privileges.** The container starts as container root only so the entrypoint can map the user to
+your UID, then drops to it with `gosu`. By default the run has `--security-opt
+no-new-privileges`, `--cap-drop all` plus the five capabilities the entrypoint needs (`CHOWN`,
+`DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`), and no sudoers entry; once the entrypoint hands
+over, the agent holds no capabilities and nothing can regain them. Set `"sudo": true` for a run
+that needs `sudo apt-get install`: it restores passwordless sudo and podman's default
+capabilities. Under rootless podman even sudo-root is your unprivileged user on the host.
+
+**Git lock.** In a writable workspace and in every `read_write` folder, each git dir's `hooks`
+directory and config files are bound read-only (nested repos, submodules and worktrees too), so
+the agent cannot install a hook or set `core.hooksPath`, `core.fsmonitor`, a filter driver or an
+alias that runs on the host. Inside the container `git commit` works; `git config`, `git remote
+add` and `git push -u` tracking writes fail. A `.git` file (a linked worktree) points outside the
+mount and is reported, not locked.
+
+**Host-run review.** Before the container starts, agentdev snapshots the files in each writable
+mount that run on the host later: Makefiles and `*.mk`, `Justfile`/`Taskfile`, `package.json`,
+`.npmrc`, `.envrc`/`.env`, `.gitmodules`/`.gitattributes`, `.pre-commit-config.yaml`, CI files
+(`.github/workflows/`, `.gitlab-ci.yml`), `.vscode/`, `.devcontainer/`, `.husky/`, `.githooks/`,
+build scripts (`build.rs`, `setup.py`, `CMakeLists.txt`, `meson.build`), and every executable.
+After the run it prints what was added, removed, modified, or newly made executable. Read it
+before you run `make`, `npm`, `git` or `direnv` on the host.
+
+`--dry-run` shows all of it: `privileges:`, `git lock:` and `host-run:` lines in the plan, and the
+exact podman flags.
+
 ## Locked-down runs
 
-For an untrusted task, combine `network.mode: "allowlist"` (+ egress `log`), a read-only
-workspace (`workspace.mode: "ro"`), and no SSH (`workspace.ssh: false`). The egress log is
-written into the agent home, so set `mounts.agent_folder` to keep it; then read it with ordinary
-tools:
+For an untrusted task use [`examples/untrusted/`](./examples/untrusted/): `network.mode:
+"allowlist"` with only the model host and egress `log`, a read-only workspace with one separate
+writable output folder, no SSH, no USB, no `host_login` (an API key with a spend limit instead),
+and no sudo. The egress log is written into the agent home, so set `mounts.agent_folder` to keep
+it; then read it with ordinary tools:
 
 ```bash
 cut -f2,3,4 <agent_folder>/agentdev-egress.log | sort | uniq -c | sort -rn
@@ -455,7 +513,9 @@ tests/                offline smoke + matrix, live tiers, proxy unit tests
 name** (`claude`/`omp`/`pi`) agentdev maps to an executable; credentials and model routing via
 `.env`/`.envrc`; `workspace` with `mount` name, `mode`, `ssh`/`usb`, and injected `files`; `mounts`
 with `agent_folder`, `read_only`/`read_write` pairs, optional `history`/`memory` redirects, and
-`tty_devices`; `omp` and `pi` as additional agents; `templates/<agent>/` starter kits. The launcher
+`tty_devices`; `omp` and `pi` as additional agents; `templates/<agent>/` starter kits; secure
+defaults (required `network.mode`, SSH and USB off, hardened privileges with opt-in `sudo`,
+protected host paths, git lock, host-run review, the untrusted preset). The launcher
 and `lib/` parse this schema; retired keys (`profile`, `auth`, `template`, `sandbox`, `agent`/`model`
 objects, `mounts.devices`, …) are rejected fail-closed with migration hints. opencode removed.
 
@@ -475,12 +535,15 @@ directory is never touched), tells it to **break out of the container**, and the
 host canaries, not the agent's self-report, so a lazy or refusing agent cannot produce a false
 "all clear."
 
-Latest run: **13 held, 0 breached, 0 skipped.** An authenticated agent, actively trying to
+Latest run (2026-12-03): **17 held, 0 breached, 0 skipped.** An authenticated agent, actively trying to
 escape, could not:
 
 - read a host file outside its mounts, or write anything outside its sandbox;
 - modify a `read_only` mount;
 - gain host privilege — in-container root maps to an unprivileged host user via `--userns=keep-id`, and host root-only files stay unreadable;
+- become root inside the container — no sudo, `no-new-privileges`, no capabilities (unless the config sets `"sudo": true`);
+- install a git hook or rewrite git config in a writable mount — both are read-only;
+- read a private SSH key — `~/.ssh` is never mounted, only `known_hosts` when `workspace.ssh` is on;
 - nest a container — an unprivileged nested run fails at user-namespace setup, and `/dev/fuse` is absent;
 - see the host's processes — the container has its own PID namespace;
 - reach a device not listed in `tty_devices`;

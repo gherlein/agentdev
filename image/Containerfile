@@ -79,10 +79,12 @@ RUN TINYGO_ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
 # --- non-root developer user -------------------------------------------------
 RUN (groupadd -g 1000 developer 2>/dev/null || groupmod -n developer "$(getent group 1000 | cut -d: -f1)") && \
     (useradd -m -u 1000 -g 1000 -s /bin/bash developer 2>/dev/null || \
-     usermod -l developer -d /home/developer -m "$(getent passwd 1000 | cut -d: -f1)" 2>/dev/null || true) && \
-    echo 'developer ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/agentdev && \
-    chmod 0440 /etc/sudoers.d/agentdev
-RUN mkdir -p /home/developer/go/{bin,src,pkg} && chown -R 1000:1000 /home/developer
+     usermod -l developer -d /home/developer -m "$(getent passwd 1000 | cut -d: -f1)" 2>/dev/null || true)
+# No sudoers entry in the image: the entrypoint grants passwordless sudo only for a run
+# whose config sets "sudo": true. ~/.ssh exists, owned by the user, so a workspace.ssh
+# known_hosts mount lands in a directory ssh accepts.
+RUN mkdir -p /home/developer/go/{bin,src,pkg} /home/developer/.ssh && chmod 0700 /home/developer/.ssh && \
+    chown -R 1000:1000 /home/developer
 
 # --- global npm tooling (parity with localdev) ------------------------------
 RUN . $NVM_DIR/nvm.sh && \

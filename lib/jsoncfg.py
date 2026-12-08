@@ -61,6 +61,7 @@ SCHEMA = {
     },
     "mcp": "str-list",
     "host_login": "bool",
+    "sudo": "bool",
 }
 
 # Keys from earlier config versions, so a stale file gets a pointed message.

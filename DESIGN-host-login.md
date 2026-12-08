@@ -108,6 +108,11 @@ staging happens in dry-run), and the live source path never appears in any `-v`.
 - **Token in the container (opt-in).** An agent can read the staged token. With
   `network.mode: allowlist`, it can only reach listed hosts; with `off`, egress is open.
   Profiles that hold a login should pair it with an allowlist. Documented in the README.
+  The untrusted preset (`examples/untrusted`) leaves `host_login` off and uses a spend-limited
+  API key instead.
+- **The live login is a protected host path.** No bind mount may be, be inside, or contain the
+  host's claude config dir (`~/.claude`, `~/.claude.json`, `$CLAUDE_CONFIG_DIR`); `host_login`'s
+  per-run copy is the only way the login enters a container.
 - **Live credentials never mounted.** Only a per-run copy is mounted; the host file is
   never a mount source. Pinned by a test that greps the podman command for the source path.
 - **Refresh-token rotation.** If claude refreshes inside the container and the server

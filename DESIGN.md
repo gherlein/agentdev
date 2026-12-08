@@ -14,7 +14,9 @@
 and depends only on `podman` and `python3`. It adopts localdev's hardening (non-root user,
 `--userns=keep-id`, external mounts, TLS/SSH passthrough) and implements all of it itself, while
 inverting the one choice that matters: the agent's home is a folder you mount, never the host's
-real `~/.claude`.
+real `~/.claude`. Its defaults are the safe side: `network.mode` must be stated, SSH and USB are
+off, the agent has no sudo or capabilities, protected host paths are never mounted, and git hooks
+and config in a writable mount are read-only (VISION §5a).
 
 ---
 
@@ -27,7 +29,9 @@ agentdev (this repo)
 │   ├── config.sh             ← resolve + validate the one config file; settle every key
 │   ├── jsoncfg.py            ← the strict schema + reader (get | list | rows | has | check | validate)
 │   ├── agents.sh             ← the per-agent table (exec, home dirs, history/memory, model env, headless cmd)
-│   ├── mounts.sh             ← build the podman mount plan (workspace, files, home, redirects, folders, tty)
+│   ├── mounts.sh             ← build the podman mount plan (workspace, files, home, redirects, folders, tty,
+│   │                           protected-path refusal, git lock)
+│   ├── hostrun.py            ← snapshot host-run files before a run; report what changed after it
 │   └── net.sh                ← network modes + the egress proxy and network sink sidecars
 ├── image/
 │   ├── Containerfile         ← builds ghcr.io/gherlein/agentdev (hardened, non-root; claude/omp/pi + herdr)
@@ -45,18 +49,26 @@ launches (with `--dry-run` to preview).
 
 ### The image
 
-Debian-slim, non-root `developer` user (UID 1000), `NOPASSWD` sudo for the entrypoint's privileged
-steps. It carries the full localdev toolset plus the **Claude Code CLI**, **omp** (oh-my-pi),
-**pi** (`@mariozechner/pi-coding-agent`), and the **[herdr](https://herdr.dev)** orchestrator. The
+Debian-slim, non-root `developer` user (UID 1000), no sudoers entry (the entrypoint adds one only
+for a run with `"sudo": true`), and a `~/.ssh` directory (0700) for the `known_hosts` mount. It
+carries the full localdev toolset plus the **Claude Code CLI**, **omp** (oh-my-pi), **pi**
+(`@mariozechner/pi-coding-agent`), and the **[herdr](https://herdr.dev)** orchestrator. The
 image is pulled from ghcr.io on first launch; pin the `image` key by digest (`make digest`) for a
 reproducible run.
 
 ### The entrypoint
 
-Starting as root (under `--userns=keep-id` the mapped user): `usermod`/`groupmod` the `developer`
-user to `$HOST_UID`/`$HOST_GID`, rename its login to `$HOST_USER`, point its home at `$HOST_HOME`,
-create the **`$HOST_HOME → /home/developer` symlink** (so an absolute `$HOME` resolves), optionally
-rebuild the CA trust bundle, then `exec gosu "$HOST_USER" "$@"`. The symlink is why the launcher can
+The launcher always starts it as container root (`--user 0`; under `--userns=keep-id` that is a
+subordinate host UID, not host root). It removes the passwd entry podman injects for a host UID
+other than 1000, `usermod`/`groupmod`s the `developer` user to `$HOST_UID`/`$HOST_GID`, renames its
+login to `$HOST_USER`, points its home at `$HOST_HOME`, creates the **`$HOST_HOME →
+/home/developer` symlink** (so an absolute `$HOME` resolves), writes `/etc/sudoers.d/agentdev` only
+when `AGENTDEV_SUDO=1` (and removes it otherwise), optionally rebuilds the CA trust bundle, then
+`exec gosu "$HOST_USER" "$@"`. A hardened run (the default) carries `--security-opt
+no-new-privileges`, `--cap-drop all` and `--cap-add` for only `CHOWN DAC_OVERRIDE FOWNER SETUID
+SETGID` (the launcher's `ENTRYPOINT_CAPS`); after `gosu` the user holds no capabilities, and
+`no-new-privileges` keeps setuid binaries (`sudo`, `newuidmap`) from regaining any. A `"sudo": true`
+run gets `-e AGENTDEV_SUDO=1` and podman's default capabilities instead. The symlink is why the launcher can
 mount the agent home at `/home/developer/.claude` while the agent still sees it at `$HOME/.claude`.
 
 ---
@@ -74,9 +86,13 @@ with `//` are comments. Relative paths resolve against the config file's directo
 |---|---|---|
 | (top) | `image` | container image |
 | `workspace` | `source` `mount` `mode` `ssh` `usb` `files` | `mode` ∈ {rw, ro}; `files` is a list of `{source, name}` |
-| `network` | `mode` `allow` `log` `mitm` | `mode` ∈ {off, none, allowlist} |
+| `network` | `mode` `allow` `log` `mitm` | `mode` ∈ {off, none, allowlist}; **`mode` is required** (checked in `load_config` after validation) |
 | `mounts` | `agent_folder` `read_only` `read_write` `history` `memory` `tty_devices` | `read_only`/`read_write` are lists of `{src, dest}`; `tty_devices` each `/dev/ttyX` |
 | `one-shot` | `agent` `model` `prompt` | `agent` ∈ {claude, omp, pi}; **absence of the whole block ⇒ interactive** |
+| (top) | `host_login` `sudo` | bools, default `false` |
+
+Defaults that matter for safety: `workspace.ssh` and `workspace.usb` are `false`; `sudo` is
+`false`; `network.mode` has none.
 
 `jsoncfg.py` leaf types: `str`, `bool`, enum tuples, `str-list`, `tty-list`, `pair-list`
 (`{src,dest}`), `file-list` (`{source,name}`). Verbs: `get` (scalar), `list` (string list),
@@ -118,12 +134,16 @@ agentdev [--dry-run] [-c <config>] [--prompt <file>] [-- command...]
   ├─ if mounts.agent_folder:  flock it + assert no live container (single-instance) + fixed --name/label
   ├─ collect_mounts: workspace; workspace.files (ro); agent home from agent_folder; history/memory redirects;
   │                  read_only/read_write {src,dest}; tty_devices
-  ├─ collect_ssh_mount (workspace.ssh); model env (one-shot + agent model env); userns; workspace.usb
+  │                  (every source checked against the protected host paths; git dirs under writable
+  │                  mounts locked; writable roots collected for the host-run review)
+  ├─ collect_ssh_mount (workspace.ssh: agent socket + known_hosts); model env (one-shot + agent model env); userns; workspace.usb
   ├─ setup_network (off | none [+ sink if log] | allowlist + proxy + sink; egress log into the agent home)
-  ├─ assemble podman argv (net, userns, usb, devices, workspace, home, ssh, volumes, prompt, model, HOST_* env, -w /<mount>)
+  ├─ privilege_args (--user 0; hardened: no-new-privileges + cap-drop all + ENTRYPOINT_CAPS; sudo: AGENTDEV_SUDO=1)
+  ├─ assemble podman argv (net, userns, privileges, usb, devices, workspace, home, ssh, volumes, prompt, model, HOST_* env, -w /<mount>)
   │     --dry-run prints the settled plan + full podman command and EXITS here (no side effects)
+  ├─ hostrun.py snapshot of the writable roots
   └─ podman run ... IMAGE  (bash by default, or the headless one-shot command)
-     on exit (trap): teardown network; drop the temp mount-map file
+     on exit (trap): teardown network; drop the temp mount-map file; hostrun.py report to stderr
 ```
 
 An **ephemeral** run (no `agent_folder`) mounts no home, so the container's own `.claude` is created
@@ -150,6 +170,24 @@ container-side target is claimed once; a second claim on the same target is fata
 - **read_only / read_write** — `{src, dest}` pairs; `src` must be an existing directory, `dest` an
   absolute container path.
 - **tty_devices** — each `/dev/ttyX`, verified to be a device node, passed with `--device`.
+- **protected host paths** — `assert_not_protected` runs on every bind source above (and the prompt
+  file): a source that equals, lies inside, or contains `~/.ssh`, `~/.claude`, `~/.claude.json` or
+  `$CLAUDE_CONFIG_DIR` aborts, compared both literally (`realpath -ms`) and resolved
+  (`realpath -m`). `/` is refused outright. `collect_ssh_mount` and `host_login` are the exempt,
+  designed entries: one mounts only `~/.ssh/known_hosts`, the other a per-run copy.
+- **git lock** — for the workspace (when `rw`) and each `read_write` pair, `_lock_git` finds every
+  `.git` (`find -name .git -prune`). A directory gets its `hooks/`, `config` and (if present)
+  `config.worktree` bound read-only at the same container path; so does each submodule git dir
+  under `.git/modules` (any dir holding `HEAD`) and each `.git/worktrees/<name>/config.worktree`.
+  A missing `hooks/` or `config` is created first on a real run, so the agent cannot create one. A
+  `.git` *file* is reported on stderr and skipped. `GIT_LOCK_COUNT` feeds the plan's `git lock:`
+  line. git rewrites config by renaming a lock file onto it, which a bind-mounted file refuses, so
+  config writes fail inside.
+- **host-run roots** — the workspace (when `rw`) and each `read_write` source go into
+  `HOSTRUN_ROOTS`. `lib/hostrun.py` hashes every watched file (build, task, CI, editor, env and
+  hook-manager files) and every executable there before the run, records every other file's exec
+  bit, and after the run prints added / removed / modified / now-executable paths. `.git` is
+  skipped (it is locked).
 
 Source directories/files that are missing, not of the right type, or unreadable **abort the launch**
 (fail-closed). `mkdir`/touch side effects are skipped under `--dry-run`.

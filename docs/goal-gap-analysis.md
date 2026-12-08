@@ -10,6 +10,11 @@
 > / `--prompt` / `-- command`. The specifics below (profile modes, auth modes, model object,
 > template seeding) are **obsolete**. See [`README.md`](../README.md), [`VISION.md`](../VISION.md),
 > and [`DESIGN.md`](../DESIGN.md) for the current design. Kept for the record.
+>
+> **Since 2026-12-03** the open questions below about defaults are settled the safe way:
+> `network.mode` has no default (a config must state it), `workspace.ssh` and `workspace.usb`
+> default to `false` (and SSH forwards only the agent socket and `known_hosts`), and the agent
+> runs without sudo or capabilities unless the config sets `"sudo": true`. See VISION §5a.
 
 *Reviewed 2026-10-25 against commit `4720ac4`.*
 

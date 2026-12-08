@@ -52,14 +52,16 @@ launch_one() {           # launch_one <n> <task> ; sets LAST_PID
   cp "$SELF_DIR/worker.sh" "$dir/bin/worker.sh"
   printf '%s' "$task" > "$dir/in/task.txt"
   # Generate this worker's config: an ephemeral container (no agent_folder), the
-  # shared workspace, and the channel dir bind-mounted read-write at /external/<run>.
+  # shared workspace, the channel dir bind-mounted read-write at /external/<run>, and
+  # a network that reaches only the model API (ORCH_ALLOW, space-separated, to widen it).
   # Credentials come from a .env/.envrc in the workspace.
   cfg="$dir/agentdev-config.json"
-  python3 - "$cfg" "$WORKSPACE" "$dir" "/external/$run" <<'PY'
+  python3 - "$cfg" "$WORKSPACE" "$dir" "/external/$run" "${ORCH_ALLOW:-api.anthropic.com}" <<'PY'
 import json, sys
-cfg, ws, chan, dest = sys.argv[1:5]
+cfg, ws, chan, dest, allow = sys.argv[1:6]
 json.dump({
     "workspace": {"source": ws, "mount": "ws"},
+    "network":   {"mode": "allowlist", "allow": allow.split()},
     "mounts":    {"read_write": [{"src": chan, "dest": dest}]},
 }, open(cfg, "w"))
 PY

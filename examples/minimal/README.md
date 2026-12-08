@@ -12,3 +12,7 @@ agentdev               # a shell; run `claude` inside
 Put credentials in a `.env` (or `.envrc`) in this folder, e.g. `ANTHROPIC_API_KEY=sk-ant-...`; the
 agent loads it. To persist the agent's home across runs, add
 `"mounts": { "agent_folder": "./.agent-home" }`.
+
+The config reaches only the model API (`network.mode: "allowlist"` with `api.anthropic.com`).
+`network.mode` is required; add hosts to `network.allow` as the work needs them, or set `"off"`
+for full internet and LAN.

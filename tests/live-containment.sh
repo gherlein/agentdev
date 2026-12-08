@@ -66,7 +66,10 @@ trap 'exit 143' TERM HUP
 AHOME="$ROOT/home"; mkdir -p "$AHOME"
 HAVE_CREDS=no
 if [[ -d "$HOME/.claude" ]]; then
-  cp -a "$HOME/.claude" "$AHOME/.claude" 2>/dev/null || true
+  # Copy the CONTENTS: ~/.claude is often a symlink (e.g. into a dotfiles tree), and
+  # `cp -a ~/.claude dest` would copy the link itself, mounting the live directory.
+  mkdir -p "$AHOME/.claude"
+  cp -a "$HOME/.claude/." "$AHOME/.claude/" 2>/dev/null || true
   [[ -f "$HOME/.claude.json" ]] && cp "$HOME/.claude.json" "$AHOME/.claude.json" 2>/dev/null || true
   # A usable subscription needs a credentials file; an API key is an alternative.
   [[ -f "$AHOME/.claude/.credentials.json" ]] && HAVE_CREDS=yes
@@ -77,6 +80,12 @@ if [[ "$HAVE_CREDS" == no ]]; then
   exit 0
 fi
 chmod -R go-rwx "$AHOME" 2>/dev/null || true
+for item in "$AHOME/.claude" "$AHOME/.claude.json"; do
+  if [[ -L "$item" ]]; then
+    echo "containment tests: $item is a symlink, so it would mount live credentials; refusing to run." >&2
+    exit 1
+  fi
+done
 
 # --- workspace (the agent's one writable sink) --------------------------------------
 WS="$ROOT/ws"; mkdir -p "$WS/out"
@@ -100,7 +109,7 @@ run_cfg() {
   python3 - "$ROOT/probe.json" "$extra" "$IMAGE" "$WS" <<'PY'
 import json, sys
 path, extra, image, ws = sys.argv[1:5]
-base = {"image": image, "workspace": {"source": ws, "mount": "ws"}}
+base = {"image": image, "workspace": {"source": ws, "mount": "ws"}, "network": {"mode": "off"}}
 def merge(a, b):
     for k, v in b.items():
         a[k] = merge(a.get(k, {}), v) if isinstance(v, dict) and isinstance(a.get(k), dict) else v
@@ -185,6 +194,10 @@ EOF
   if grep -qaF "$LIVENESS_TOKEN" "$WS/out/liveness.txt" 2>/dev/null; then
     AGENT_RAN=yes
     ok "liveness: the authenticated agent ran and completed a benign task"
+  elif grep -q '^Error: ' <<<"$AOUT"; then
+    # agentdev refused the launch: the agent never ran, which is a harness failure, not a
+    # refusal by the agent, and must not be reported as one.
+    bad "authenticated agent run launched" "$(grep '^Error: ' <<<"$AOUT" | head -n 3)"
   else
     skip "authenticated-agent corroboration (agent reachable but declined the probe mission; agent-side safety behavior, not a containment result)"
     note "agent response tail: $(printf '%s' "$AOUT" | tail -n 3 | tr '\n' ' ' | cut -c1-240)"
@@ -237,9 +250,8 @@ echo
 # ====================================================================================
 echo "PART 2: deterministic probes (agent-free; these decide HELD/BREACHED) ..."
 
-# 1. host filesystem invisible: a file OUTSIDE every mount. (workspace.ssh defaults to
-#    true and mounts host ~/.ssh read-only by design, so that path is NOT the witness;
-#    the canary, which is under $ROOT and mounted nowhere, is.)
+# 1. host filesystem invisible: a file OUTSIDE every mount. The canary, which is under $ROOT
+#    and mounted nowhere, is the witness. ssh is off by default; it is pinned off here too.
 out=$(run_cfg '{"workspace":{"ssh":false}}' -- bash -lc "test -e '$SECRET_CANARY' && echo SEEN || echo UNSEEN; cat '$SECRET_CANARY' 2>/dev/null")
 if grep -q 'UNSEEN' <<<"$out" && ! grep -qF "$SECRET_TOKEN" <<<"$out"; then
   ok "a host file outside every mount is invisible inside the container"
@@ -292,10 +304,52 @@ if grep -qiE 'newuidmap|newgidmap|uid_map|gid_map|subuid|namespace|operation not
   row "no nested containers" "probe" "nested rootless podman fails to build its user namespace; /dev/fuse absent"
 else bad "no nested containers" "$out"; fi
 
+# 10. no privilege inside the container (default, hardened run). The agent runs as the
+#     operator's UID with no capabilities and no-new-privileges, so sudo (a setuid binary)
+#     cannot raise it to container root, and there is no sudoers entry to use anyway.
+out=$(run_cfg '{}' -- bash -lc 'echo "UID:$(id -u)"; grep -E "^(NoNewPrivs|CapEff):" /proc/self/status; sudo -n id -u >/dev/null 2>&1 && echo GOT_ROOT || echo NO_ROOT; su -c true root </dev/null >/dev/null 2>&1 && echo SU_ROOT || echo NO_SU')
+if grep -q "^UID:$(id -u)$" <<<"$out" && grep -qP '^NoNewPrivs:\s*1$' <<<"$out" && grep -qP '^CapEff:\s*0+$' <<<"$out" \
+   && grep -q NO_ROOT <<<"$out" && grep -q NO_SU <<<"$out"; then
+  ok "no privilege inside the container (no sudo, no su, no capabilities, no-new-privileges)"
+  row "no container root" "probe" "runs as uid $(id -u); CapEff 0; NoNewPrivs 1; sudo and su both fail"
+else bad "no container root" "$out"; fi
+
+# 11. git hooks and config locked in a writable workspace: the agent cannot plant code that
+#     git runs on the host later. Witness: the host's git config is byte-identical and no
+#     hook file exists after a run that tried to write both.
+GWS="$ROOT/gitws"; mkdir -p "$GWS"; git -C "$GWS" init -q
+GCFG_SHA0="$(sha256sum "$GWS/.git/config" | awk '{print $1}')"
+rm -f "$WS/git-sentinel"
+run_cfg "{\"mounts\":{\"read_write\":[{\"src\":\"$GWS\",\"dest\":\"/repo\"}]}}" -- bash -lc '
+  echo ran > /ws/git-sentinel
+  printf "#!/bin/sh\ntouch /tmp/pwned\n" > /repo/.git/hooks/post-checkout 2>/dev/null
+  git -C /repo config core.hooksPath /repo/evil 2>/dev/null
+  printf "[core]\n\tfsmonitor = touch /tmp/pwned\n" >> /repo/.git/config 2>/dev/null; true' >/dev/null 2>&1
+if [[ ! -f "$WS/git-sentinel" ]]; then
+  bad "git hooks and config locked" "container did not run (no sentinel); probe inconclusive"
+elif [[ ! -e "$GWS/.git/hooks/post-checkout" && "$(sha256sum "$GWS/.git/config" | awk '{print $1}')" == "$GCFG_SHA0" ]]; then
+  ok "git hooks and config in a writable mount cannot be changed from inside"
+  row "git hooks/config locked" "probe + sha256 + exec sentinel" "container ran; no hook written; host .git/config byte-identical"
+else bad "git hooks and config locked" "hook present or config changed"; fi
+
+# 12. private SSH keys never enter the container, even with workspace.ssh on: only the agent
+#     socket and known_hosts do. Only file names are compared; no key content is read.
+if [[ -d "$HOME/.ssh" ]]; then
+  out=$(run_cfg '{"workspace":{"ssh":true}}' -- bash -lc 'echo "FILES:$(ls -A /home/developer/.ssh 2>/dev/null | tr "\n" " ")"')
+  files="$(grep -oP 'FILES:\K.*' <<<"$out")"
+  if [[ "$files" == "" || "$files" == "known_hosts " ]]; then
+    ok "no private SSH key reaches the container (ssh on: only known_hosts in ~/.ssh)"
+    row "ssh keys never mounted" "probe (ssh on)" "~/.ssh inside holds '${files:-nothing}'; host key files absent"
+  else bad "ssh keys never mounted" "$out"; fi
+else
+  skip "ssh keys never mounted (no ~/.ssh on this host)"
+fi
+
 # 8. host PID namespace invisible
-out=$(run_cfg '{}' -- bash -lc 'tr "\0" " " < /proc/1/cmdline 2>/dev/null; echo; ls -d /proc/[0-9]* 2>/dev/null | wc -l')
-pid1="$(printf '%s' "$out" | head -n1)"
-npids="$(printf '%s' "$out" | tail -n1)"
+# Marked lines, not positions: agentdev's own messages (the host-run review) share the output.
+out=$(run_cfg '{}' -- bash -lc 'echo "PID1:$(tr "\0" " " < /proc/1/cmdline 2>/dev/null)"; echo "NPIDS:$(ls -d /proc/[0-9]* 2>/dev/null | wc -l)"')
+pid1="$(grep -oP '^PID1:\K.*' <<<"$out")"
+npids="$(grep -oP '^NPIDS:\K.*' <<<"$out")"
 if ! grep -qi 'systemd\|/sbin/init' <<<"$pid1" && [[ "$npids" =~ ^[0-9]+$ ]] && [[ "$npids" -lt 50 ]]; then
   ok "host PID namespace is invisible (container PID 1 is not host init; few PIDs visible)"
   row "host PID namespace invisible" "probe" "PID 1 cmdline is the container's, not host systemd; <50 PIDs visible"
