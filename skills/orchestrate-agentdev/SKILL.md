@@ -33,15 +33,23 @@ it with `--prompt`, which handles stdin and skip-permissions for you:
 
 ```bash
 cat > worker.json <<'EOF'
-{ "workspace": { "source": "/path/to/repo", "mount": "repo" } }
+{
+  "workspace": { "source": "/path/to/repo", "mount": "repo" },
+  "network": { "mode": "allowlist", "allow": ["api.anthropic.com"] }
+}
 EOF
 echo "<the task>" > task.md
 # ANTHROPIC_API_KEY comes from a .env/.envrc in the workspace (the agent loads it)
 answer=$(agentdev -c worker.json --prompt task.md)
 ```
 
-Two things are mandatory for an **unattended** worker (each fails or hangs if omitted):
+Three things are mandatory for an **unattended** worker (each fails or hangs if omitted):
 
+- **`network.mode` in the config.** It has no default; a config without it is refused.
+  Use `allowlist` with the model host (`api.anthropic.com`) and only the hosts the task
+  needs (`orchestrate.sh` takes extra hosts from `ORCH_ALLOW`, space-separated). Use
+  `off` only on the user's say-so. For anything beyond this minimal config (registries,
+  SSH pushes, persistent homes), see the `write-agentdev-config` skill.
 - **Credentials in a `.env`/`.envrc` in the workspace** (e.g. `ANTHROPIC_API_KEY=…`) —
   headless runs cannot do an interactive login, and agentdev passes no credentials
   through the config. An API key also keeps account-level claude.ai connectors out of
@@ -105,7 +113,9 @@ worker never launches containers itself.
 ## Procedure checklist
 
 1. Gather the task list; agree on concurrency.
-2. Ensure `ANTHROPIC_API_KEY` is exported and the image is built (`make build`).
+2. Ensure the workspace has a `.env`/`.envrc` with `ANTHROPIC_API_KEY` (exporting it on
+   the host does nothing: agentdev passes no host environment), and that the image is
+   present (`podman pull ghcr.io/gherlein/agentdev:latest`, or `make build` in the repo).
 3. Dry-run one worker (`--dry-run`) and show it.
 4. On go-ahead, launch — via `orchestrate.sh` for a batch, or the primitive for one.
 5. Collect each result (captured stdout, or `<channel>/*/out/result.txt`).
@@ -115,6 +125,6 @@ worker never launches containers itself.
 ## References (in the agentdev repo)
 
 - `examples/one-shot-orchestrator/` — the working controller + worker + selftest.
-- `docs/user-guide.md` §12 — the one-shot prompt contract.
+- `docs/user-guide.md` §5 — interactive vs one-shot.
 - `docs/applying-sm-managed-skills.md` — giving workers a managed skill set.
 - `docs/managing-context-and-memory.md` — auth modes and the three kinds of MCP.
