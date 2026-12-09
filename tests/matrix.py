@@ -42,8 +42,8 @@ def make_fixtures(root):
     return home, ws
 
 
-def run(config, root, home, extra_env=None, dry=True):
-    path = os.path.join(root, "case.json")
+def run(config, root, home, extra_env=None, dry=True, path=None):
+    path = path or os.path.join(root, "case.json")
     with open(path, "w") as fh:
         json.dump(config, fh)
     env = dict(os.environ)
@@ -562,6 +562,51 @@ def main():
             ("hooks ro at the dest", lambda o: f"{gws}/.git/hooks:/out/.git/hooks:ro" in podman_line(o)),
             ("config ro at the dest", lambda o: f"{gws}/.git/config:/out/.git/config:ro" in podman_line(o)),
         ])
+        # Config lock: a config under a writable mount is bound read-only over itself.
+        def cfg_at(desc, cfg, path, checks=None, must=None):
+            rc, out = run(cfg, root, home, path=path)
+            if must:
+                ok = rc != 0 and must in out
+                check(f"{desc}: fails ('{must}')", ok, out if not ok else "")
+                return
+            check(f"{desc}: exits 0", rc == 0, out if rc else "")
+            for sub, pred in (checks or []) if rc == 0 else []:
+                r = pred(out)
+                check(f"{desc}: {sub}", r, out if not r else "")
+        cws = P("cfgws"); os.makedirs(os.path.join(cws, "sub"), exist_ok=True)
+        cbase = {"workspace": {"source": cws, "mount": "work"}, **NET_OFF}
+        cfg_at("config lock: config at the workspace root", cbase, os.path.join(cws, "agentdev-config.json"), [
+            ("config bound ro over itself", lambda o: f"{cws}/agentdev-config.json:/work/agentdev-config.json:ro" in podman_line(o)),
+            ("ro overlay after the rw workspace", lambda o: podman_line(o).index(f"{cws}:/work:rw") < podman_line(o).index("agentdev-config.json:ro")),
+            ("plan line names it", lambda o: "/work/agentdev-config.json" in line(o, "config lock:")),
+        ])
+        cfg_at("config lock: config in a workspace subfolder", cbase, os.path.join(cws, "sub", "p.json"), [
+            ("bound at the nested path", lambda o: f"{cws}/sub/p.json:/work/sub/p.json:ro" in podman_line(o)),
+        ])
+        cfg_at("config lock: config in a read_write folder",
+               {**base, "mounts": {"read_write": [{"src": cws, "dest": "/out"}]}}, os.path.join(cws, "rw.json"), [
+            ("bound at the read_write dest", lambda o: f"{cws}/rw.json:/out/rw.json:ro" in podman_line(o)),
+        ])
+        cfg_at("config lock: ro workspace needs none",
+               {"workspace": {"source": cws, "mount": "work", "mode": "ro"}, **NET_OFF}, os.path.join(cws, "ro.json"), [
+            ("no overlay", lambda o: "ro.json:/work" not in podman_line(o)),
+            ("plan says not needed", lambda o: "not needed" in line(o, "config lock:")),
+        ])
+        positive("config lock: config outside every mount", base, root, home, [
+            ("plan says not needed", lambda o: "not needed" in line(o, "config lock:")),
+            ("no overlay", lambda o: "case.json" not in podman_line(o)),
+        ])
+        real_cfg = P("real-cfg.json")
+        with open(real_cfg, "w") as fh:
+            json.dump(cbase, fh)
+        link = os.path.join(cws, "linked.json")
+        if not os.path.lexists(link):
+            os.symlink(real_cfg, link)
+        proc = subprocess.run([AGENTDEV, "-c", link, "--dry-run"], cwd=root, capture_output=True, text=True,
+                              env={**os.environ, "HOME": home})
+        check("config lock: symlinked config inside a writable mount is refused",
+              proc.returncode != 0 and "could repoint it" in proc.stderr, proc.stdout + proc.stderr)
+
         positive("host-run review on a rw workspace", gbase, root, home, [
             ("review names the workspace", lambda o: gws in line(o, "host-run:")),
         ])

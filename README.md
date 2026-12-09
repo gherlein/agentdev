@@ -453,6 +453,7 @@ agentdev hands it as little as possible by default, and every opening is a key y
 | Your credentials as mounts | refused: no mount may be, be inside, or contain `~/.ssh`, `~/.claude`, `~/.claude.json`, `$CLAUDE_CONFIG_DIR` | not possible; use `workspace.ssh` or `host_login` |
 | Git hooks and config in a writable mount | read-only | not possible; run git config changes on the host |
 | Other host-run files in a writable mount | reviewed after the run | always on |
+| The config file, when it sits in a writable mount | read-only: bound over itself, so the agent cannot edit, replace or delete it; a config reached through a symlink inside a writable mount is refused | not possible; edit it on the host |
 
 **Privileges.** The container starts as container root only so the entrypoint can map the user to
 your UID, then drops to it with `gosu`. By default the run has `--security-opt
@@ -477,7 +478,13 @@ build scripts (`build.rs`, `setup.py`, `CMakeLists.txt`, `meson.build`), and eve
 After the run it prints what was added, removed, modified, or newly made executable. Read it
 before you run `make`, `npm`, `git` or `direnv` on the host.
 
-`--dry-run` shows all of it: `privileges:`, `git lock:` and `host-run:` lines in the plan, and the
+**Config lock.** If the config file is inside the workspace or any other writable mount, it is
+bound read-only over itself at its container path. The agent can read its launch settings but
+cannot change what the next launch does: writes, `mv` onto it and `rm` all fail. If the
+config path is a symlink that sits inside a writable mount, the launch is refused, since the
+agent could repoint the link; pass `-c` with the real file instead.
+
+`--dry-run` shows all of it: `privileges:`, `git lock:`, `config lock:` and `host-run:` lines in the plan, and the
 exact podman flags.
 
 ## Locked-down runs
@@ -512,7 +519,23 @@ image/                Containerfile + entrypoint.sh + proxy.py (egress allowlist
 templates/<agent>/    per-agent starter kits (copy and edit)
 examples/             worked config scenarios and the one-shot orchestrator
 tests/                offline smoke + matrix, live tiers, proxy unit tests
+skills/               agent skills: write-agentdev-config, orchestrate-agentdev, about-agentdev
 ```
+
+## Skills for agents
+
+`skills/` holds three skills that let an agent work with agentdev without reading this repo.
+`make install-skills` copies them into your [sm](https://github.com/gherlein/sm) store, the
+same way `sm install-skill` would: `SKILLS_DIR=<dir>` if given, else `$SM_DEFAULT_STORE_DIR`,
+else `~/skills`. A skill that is already installed and identical is left alone; one that
+differs is refused unless you pass `FORCE=1`. Then run `sm sync` to place them in each agent's
+folder.
+
+- **`write-agentdev-config`**: writes and validates a config for a project.
+- **`orchestrate-agentdev`**: launches one or many one-shot workers and collects the results.
+- **`about-agentdev`**: verified facts for explaining agentdev: what each key does (including
+  exactly what `host_login` stages), how to inspect the sandbox from inside, and the claims
+  people commonly get wrong. Load it before writing *about* agentdev.
 
 ## Status
 

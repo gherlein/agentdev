@@ -7,7 +7,8 @@
 #
 # Populates: WORKSPACE_MOUNT, VOLUME_MOUNTS, HOME_MOUNTS, DEVICE_MOUNTS (arrays),
 # MOUNTS_CONTENT (the in-container ~/mounts map), GIT_LOCK_COUNT and HOSTRUN_ROOTS (the
-# writable host folders reviewed after the run). collect_ssh_mount sets SSH_MOUNT /
+# writable host folders reviewed after the run), and CONFIG_LOCK (the config file's
+# read-only overlay, "HOST -> CONTAINER", or empty when no writable mount holds it). collect_ssh_mount sets SSH_MOUNT /
 # SSH_AGENT. Requires $LIBDIR, python3, the config globals, agents.sh, and (for the
 # home layout + redirects) OS_AGENT and ENC from the launcher. mkdir side effects are
 # skipped when DRY_RUN=yes.
@@ -93,7 +94,7 @@ _add() {   # SRC TARGET MODE DESC -> append a -v with the collision and protecte
 collect_mounts() {
   local dir="$1"
   WORKSPACE_MOUNT=(); VOLUME_MOUNTS=(); DEVICE_MOUNTS=(); HOME_MOUNTS=()
-  GIT_LOCK_COUNT=0; HOSTRUN_ROOTS=()
+  GIT_LOCK_COUNT=0; HOSTRUN_ROOTS=(); WRITABLE_PAIRS=(); CONFIG_LOCK=""
   MOUNTS_CONTENT="# agentdev mount map\n# HOST PATH -> CONTAINER PATH (mode)\n"
   USED_TARGETS=()
 
@@ -105,6 +106,7 @@ collect_mounts() {
   MOUNTS_CONTENT+="$WS_SOURCE -> /$dir ($WS_MODE)\n"
   if [[ "$WS_MODE" == rw ]]; then
     HOSTRUN_ROOTS+=("$WS_SOURCE")
+    WRITABLE_PAIRS+=("$WS_SOURCE"$'\t'"/$dir")
     _lock_git "$WS_SOURCE" "/$dir"
   fi
 
@@ -112,6 +114,7 @@ collect_mounts() {
   _mount_home
   _mount_folders read_only ro
   _mount_folders read_write rw
+  _lock_config
 
   local d
   for d in "${TTY_DEVICES[@]:-}"; do
@@ -145,9 +148,36 @@ _mount_folders() {
     _add "$rsrc" "$dest" "$mode" "mounts.$key $src"
     if [[ "$mode" == rw ]]; then
       HOSTRUN_ROOTS+=("$rsrc")
+      WRITABLE_PAIRS+=("$rsrc"$'\t'"$dest")
       _lock_git "$rsrc" "$dest"
     fi
   done < <(_json rows "$JSON_CONFIG" "mounts.$key" src dest 2>/dev/null || true)
+}
+
+# _lock_config - the agent must not edit its own launch settings. If the config file lies
+# under any writable mount, bind it read-only over itself at its container path, so an
+# edit, a rename onto it, or an unlink fails (EBUSY/EROFS) and the next launch reads what
+# the operator wrote. A config reached through a symlink that itself sits in a writable
+# mount is refused: the agent could repoint the link even though the target is locked.
+_lock_config() {
+  [[ "$CONFIG_PRESENT" == yes && -f "$JSON_CONFIG" ]] || return 0
+  local real lit pair root cont rroot
+  real=$(realpath -e "$JSON_CONFIG")
+  lit="$(realpath -e "$(dirname "${JSON_CONFIG_GIVEN:-$JSON_CONFIG}")")/$(basename "${JSON_CONFIG_GIVEN:-$JSON_CONFIG}")"
+  for pair in "${WRITABLE_PAIRS[@]:-}"; do
+    [[ -n "$pair" ]] || continue
+    root=${pair%%$'\t'*}; cont=${pair#*$'\t'}
+    rroot=$(realpath -m "$root")
+    if [[ -L "$lit" && "$lit" == "$rroot"/* ]]; then
+      echo "Error: config ${JSON_CONFIG_GIVEN:-$JSON_CONFIG} is a symlink inside a writable mount ($root); the agent could repoint it. Launch with -c $real instead." >&2
+      exit 1
+    fi
+    if [[ "$real" == "$rroot"/* ]]; then
+      _add "$real" "$cont${real#"$rroot"}" ro "config lock $real"
+      CONFIG_LOCK="$real -> $cont${real#"$rroot"}"
+    fi
+  done
+  return 0
 }
 
 # _lock_git HOST_ROOT CONTAINER_ROOT - a writable mount must not let the agent change what
@@ -216,6 +246,7 @@ _mount_home() {
       register_target "$cont" "agent home ($item)"
       HOME_MOUNTS+=("-v" "$host:$cont:rw")
       MOUNTS_CONTENT+="$host -> $cont (read-write)\n"
+      [[ "$kind" == dir ]] && WRITABLE_PAIRS+=("$host"$'\t'"$cont")
     done < <(agent_home_items "$OS_AGENT")
   fi
 
@@ -227,6 +258,7 @@ _mount_home() {
     [[ "$DRY_RUN" == yes ]] || mkdir -p "$MNT_HISTORY"
     register_target "$hist" "mounts.history"
     HOME_MOUNTS+=("-v" "$MNT_HISTORY:$hist:rw")
+    WRITABLE_PAIRS+=("$MNT_HISTORY"$'\t'"$hist")
     MOUNTS_CONTENT+="$MNT_HISTORY -> $hist (read-write)\n"
   fi
   if [[ -n "$MNT_MEMORY" ]]; then
@@ -236,6 +268,7 @@ _mount_home() {
     [[ "$DRY_RUN" == yes ]] || mkdir -p "$MNT_MEMORY"
     register_target "$mem" "mounts.memory"
     HOME_MOUNTS+=("-v" "$MNT_MEMORY:$mem:rw")
+    WRITABLE_PAIRS+=("$MNT_MEMORY"$'\t'"$mem")
     MOUNTS_CONTENT+="$MNT_MEMORY -> $mem (read-write)\n"
   fi
 }

@@ -187,6 +187,10 @@ or `.envrc` that the agent loads at the workspace root:
 - MCP config files should reference `${VAR}`s rather than hold tokens.
 - A config at the project root that sets `host_login`, absolute home paths, or a personal
   allowlist is personal. Suggest adding it to `.gitignore` unless the user means to share it.
+- A config inside a writable mount is bound read-only over itself, so the agent cannot edit it.
+  Don't make the project's `agentdev-config.json` a symlink: a symlinked config inside a
+  writable mount is refused, because the agent could repoint the link.
+- To explain what a config does (to the user, or in writing), load `about-agentdev`.
 
 ## Starting points
 

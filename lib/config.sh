@@ -70,6 +70,9 @@ load_config() {
     echo "Error: config file not found: $JSON_CONFIG" >&2; exit 1
   fi
   if [[ "$CONFIG_PRESENT" == yes ]]; then
+    # The path as given, symlinks unresolved; the config lock checks it for a link the
+    # agent could repoint.
+    JSON_CONFIG_GIVEN="$(realpath -s "$JSON_CONFIG")"
     JSON_CONFIG="$(realpath "$JSON_CONFIG")"
     CONFIG_DIR="$(dirname "$JSON_CONFIG")"
     _json check "$JSON_CONFIG"    || { echo "Error: invalid config file: $JSON_CONFIG" >&2; exit 1; }

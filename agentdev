@@ -329,6 +329,11 @@ launch() {
     else
       echo "git lock:      none (no git dir under a writable mount)"
     fi
+    if [[ -n "$CONFIG_LOCK" ]]; then
+      echo "config lock:   $CONFIG_LOCK (read-only; the agent cannot edit its own launch settings)"
+    else
+      echo "config lock:   not needed (the config is not under a writable mount)"
+    fi
     if [[ ${#HOSTRUN_ROOTS[@]} -gt 0 ]]; then
       echo "host-run:      after the run, report changed build/hook/executable files in ${HOSTRUN_ROOTS[*]}"
     else

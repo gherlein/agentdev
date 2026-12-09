@@ -186,6 +186,14 @@ container-side target is claimed once; a second claim on the same target is fata
   `.git` *file* is reported on stderr and skipped. `GIT_LOCK_COUNT` feeds the plan's `git lock:`
   line. git rewrites config by renaming a lock file onto it, which a bind-mounted file refuses, so
   config writes fail inside.
+- **config lock** — every writable mount (the `rw` workspace, each `read_write` pair, the
+  agent-home dirs, `history`, `memory`) is recorded in `WRITABLE_PAIRS`. `_lock_config` runs
+  after all mounts are collected. If the resolved config file is under one of them, it binds
+  the file read-only at the matching container path, so the agent cannot edit, replace or
+  delete it, and the next launch reads what the operator wrote. If the path as given
+  (`JSON_CONFIG_GIVEN`, symlinks unresolved) is a symlink inside a writable mount, the launch
+  is refused, because the agent could repoint it. `CONFIG_LOCK` feeds the plan's
+  `config lock:` line.
 - **host-run roots** — the workspace (when `rw`) and each `read_write` source go into
   `HOSTRUN_ROOTS`. `lib/hostrun.py` hashes every watched file (build, task, CI, editor, env and
   hook-manager files) and every executable there before the run, records every other file's exec

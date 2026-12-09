@@ -6,7 +6,7 @@ GO_VERSION ?= latest
 PREFIX     ?= $(HOME)/.local
 BINDIR     := $(PREFIX)/bin
 
-SHELLS  := agentdev $(wildcard lib/*.sh) image/entrypoint.sh scripts/release.sh tests/smoke.sh tests/live.sh tests/live-agent.sh tests/live-containment.sh tests/cleanup.sh
+SHELLS  := agentdev $(wildcard lib/*.sh) image/entrypoint.sh scripts/release.sh scripts/install-skills.sh tests/smoke.sh tests/live.sh tests/live-agent.sh tests/live-containment.sh tests/cleanup.sh
 PYFILES := lib/jsoncfg.py image/proxy.py image/sink.py tests/matrix.py tests/test_proxy.py tests/test_sink.py lib/hostrun.py tests/test_hostrun.py
 
 .DEFAULT_GOAL := help
@@ -66,6 +66,10 @@ install: ## Symlink the launcher into PREFIX/bin (default ~/.local/bin)
 	@mkdir -p "$(BINDIR)"
 	ln -sfn "$(CURDIR)/agentdev" "$(BINDIR)/agentdev"
 	@echo "linked $(BINDIR)/agentdev -> $(CURDIR)/agentdev"
+
+.PHONY: install-skills
+install-skills: ## Copy skills/ into the sm store (SKILLS_DIR, else $$SM_DEFAULT_STORE_DIR, else ~/skills); FORCE=1 replaces; then run `sm sync`
+	FORCE=$(FORCE) ./scripts/install-skills.sh $(SKILLS_DIR)
 
 .PHONY: uninstall
 uninstall: ## Remove the symlink from PREFIX/bin
