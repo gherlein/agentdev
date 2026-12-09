@@ -1,21 +1,28 @@
 #!/usr/bin/env bash
-# release.sh - cut a tagged release of agentdev and open a Homebrew tap PR.
+# release.sh - cut a tagged release of agentdev and update the Homebrew tap.
 #
 # agentdev ships no compiled binary, so there is no GoReleaser step. A release is:
 #   1. an annotated git tag vX.Y.Z pushed to origin (GitHub then serves the source
 #      tarball at /archive/refs/tags/vX.Y.Z.tar.gz), and
-#   2. a pull request to the Homebrew tap (gherlein/homebrew-tap) that updates the
-#      formula's version + sha256 to that tarball.
-# The tap's main is protected, so the formula lands via PR and a human merges it.
-# Nothing here merges, and nothing happens until you run it (make release).
+#   2. a commit to the Homebrew tap's main (gherlein/homebrew-tap) that updates the
+#      formula's version + sha256 to that tarball, pushed directly.
+# Nothing happens until you run it (make release) and confirm.
+#
+# It re-runs itself under withgh (when installed), which loads the GitHub token
+# once and sends git to github.com over HTTPS with it: one YubiKey PIN and touch
+# for the whole release instead of a touch per git connection.
 #
 # Usage:
 #   scripts/release.sh [--dry-run] [--yes] X.Y.Z
-#     --dry-run   run every precondition check and render the formula; no tag/push/PR
+#     --dry-run   run every precondition check and render the formula; no tag/push
 #     --yes       skip the interactive confirmation (for CI)
 #
 # Requires: git, gh (authenticated), curl, and sha256sum or shasum.
 set -euo pipefail
+
+if [[ -z "${_WITHGH:-}" ]] && command -v withgh >/dev/null; then
+  exec withgh "$0" "$@"
+fi
 
 REPO_SLUG="gherlein/agentdev"
 TAP_SLUG="gherlein/homebrew-tap"
@@ -62,7 +69,7 @@ git fetch -q origin main
   || die "local main is not in sync with origin/main (push or pull first)"
 
 # --- gh auth + PUBLIC repo (a private repo 404s the release tarball) ---
-gh auth status >/dev/null 2>&1 || die "gh is not authenticated (run: gh auth login)"
+gh auth status >/dev/null 2>&1 || die "gh is not authenticated (run under withgh, or gh auth login on hosts without it)"
 vis="$(gh repo view "$REPO_SLUG" --json visibility -q .visibility 2>/dev/null || echo unknown)"
 [[ "$vis" == "PUBLIC" ]] || die "repo $REPO_SLUG is '$vis'; Homebrew needs a PUBLIC repo (the tarball 404s otherwise)"
 
@@ -79,10 +86,10 @@ render_formula() {   # $1 = sha256 (or a placeholder) -> stdout
 }
 
 if [[ "$DRY_RUN" == yes ]]; then
-  note "DRY RUN - no tag, no push, no PR."
+  note "DRY RUN - no tag, no push."
   note "version: $VERSION   tag: $TAG"
   note "repo:    $REPO_SLUG ($vis)"
-  note "tap:     $TAP_SLUG  (PR updates $FORMULA_IN_TAP)"
+  note "tap:     $TAP_SLUG  (commit to main updates $FORMULA_IN_TAP)"
   note "tarball: $TARBALL_URL"
   note "sha256:  computable only after the tag is pushed"
   echo "----- rendered formula (sha256 pending) -----"
@@ -90,7 +97,7 @@ if [[ "$DRY_RUN" == yes ]]; then
   exit 0
 fi
 
-note "About to tag $TAG, push it to origin, and open a PR to $TAP_SLUG. Nothing is merged."
+note "About to tag $TAG, push it to origin, and push the formula update to $TAP_SLUG main."
 if [[ "$ASSUME_YES" != yes ]]; then
   read -rp "Proceed? [y/N] " ans
   [[ "$ans" =~ ^[yY]([eE][sS])?$ ]] || die "aborted."
@@ -106,27 +113,24 @@ curl -fsSL "$TARBALL_URL" -o "$tmp/src.tgz" || die "could not download $TARBALL_
 sha="$(sha256_of "$tmp/src.tgz")"
 note "sha256: $sha"
 
-note "opening the tap PR ($TAP_SLUG)"
-gh repo clone "$TAP_SLUG" "$tmp/tap" -- -q || die "could not clone $TAP_SLUG"
+note "updating the tap ($TAP_SLUG main)"
+gh repo clone "$TAP_SLUG" "$tmp/tap" -- -q --depth 1 --branch main || die "could not clone $TAP_SLUG"
 cd "$tmp/tap"
-pr_branch="agentdev-$TAG"
-git checkout -q -b "$pr_branch"
 mkdir -p "$(dirname "$FORMULA_IN_TAP")"
 render_formula "$sha" > "$FORMULA_IN_TAP"
 git add "$FORMULA_IN_TAP"
-git commit -q -m "agentdev $TAG"
-git push -q -u origin "$pr_branch"
-pr_url="$(gh pr create --repo "$TAP_SLUG" --base main --head "$pr_branch" \
-  --title "agentdev $TAG" \
-  --body "Automated formula update for agentdev $TAG (tarball sha256 \`$sha\`). Merge to publish." \
-  2>&1 | tail -n1)"
+if git diff --cached --quiet; then
+  note "tap formula already at $TAG; nothing to push"
+else
+  git commit -q -m "agentdev $TAG"
+  git push -q origin main || die "could not push to $TAP_SLUG main (fix, then commit $FORMULA_IN_TAP by hand)"
+fi
 
 cat >&2 <<EOF
 
-Release $TAG tagged and pushed; tap PR opened:
-  $pr_url
+Release $TAG tagged and pushed; tap formula updated on $TAP_SLUG main.
 
-After the PR is merged, verify the install:
+Verify the install:
   brew tap gherlein/tap
   brew trust gherlein/tap
   brew install agentdev
