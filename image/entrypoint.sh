@@ -1,11 +1,11 @@
 #!/bin/bash
-# agentdev container entrypoint. Remaps the in-image `developer` user to the host
+# botbrig container entrypoint. Remaps the in-image `developer` user to the host
 # UID/GID, points its home at the host's $HOME path, and creates the host-home
 # symlink so absolute paths baked into config resolve. Then execs the command.
 #
-# agentdev starts it as container root (--user 0) and, unless the config sets
+# botbrig starts it as container root (--user 0) and, unless the config sets
 # "sudo": true, with no-new-privileges and only the capabilities this script needs.
-# Passwordless sudo is granted only when AGENTDEV_SUDO=1; otherwise any sudoers entry
+# Passwordless sudo is granted only when BOTBRIG_SUDO=1; otherwise any sudoers entry
 # is removed, so the agent has no way back to container root once gosu drops to the user.
 set -e
 
@@ -53,11 +53,11 @@ if [ "$(id -u)" = "0" ]; then
     usermod -l "$HOST_USER" -d "$HOST_HOME" developer 2>/dev/null || true
   fi
 
-  if [ "${AGENTDEV_SUDO:-0}" = "1" ]; then
-    echo "$HOST_USER ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/agentdev
-    chmod 0440 /etc/sudoers.d/agentdev
+  if [ "${BOTBRIG_SUDO:-0}" = "1" ]; then
+    echo "$HOST_USER ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/botbrig
+    chmod 0440 /etc/sudoers.d/botbrig
   else
-    rm -f /etc/sudoers.d/agentdev
+    rm -f /etc/sudoers.d/botbrig
   fi
 
   if [ "${REFRESH_CA_CERTS:-}" = "1" ]; then

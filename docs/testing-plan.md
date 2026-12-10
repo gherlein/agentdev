@@ -1,11 +1,11 @@
 # Testing plan
 
-agentdev's correctness lives almost entirely in the **settled plan** — the `podman` command and
+botbrig's correctness lives almost entirely in the **settled plan** — the `podman` command and
 mount set that `--dry-run` produces with no container, no network, and no real credentials. So we
 split testing into a cheap, near-exhaustive **offline tier** and small, gated **live tiers**.
 
 Every launch is driven by a config file (the only CLI options are `-c`, `--dry-run`, `--prompt`,
-and `-- command`), so each test writes a config and runs `agentdev -c <cfg> …`.
+and `-- command`), so each test writes a config and runs `botbrig -c <cfg> …`.
 
 ## The config surface
 
@@ -32,11 +32,11 @@ and `-- command`), so each test writes a config and runs `agentdev -c <cfg> …`
 
 `tests/smoke.sh`, `tests/matrix.py`, `tests/test_proxy.py`, `tests/test_sink.py` and
 `tests/test_hostrun.py`, run by `make test` / `make run-tests`. Each case writes a
-config and runs `agentdev -c <cfg> --dry-run` in a throwaway HOME + temp workspace. No containers,
+config and runs `botbrig -c <cfg> --dry-run` in a throwaway HOME + temp workspace. No containers,
 no network, no real credentials, so it runs exhaustively in CI with no podman. We assert
 **invariants** on the dry-run output (properties), not golden text.
 
-- **`tests/smoke.sh`** — config resolution (`-c` / `$AGENTDEV_CONFIG` / `./default`, `-c`
+- **`tests/smoke.sh`** — config resolution (`-c` / `$BOTBRIG_CONFIG` / `./default`, `-c`
   overriding the env, missing file, no config); **strict validation** (typo'd key, retired key,
   bad enum, missing workspace, missing `network.mode`); removed-flag migration errors;
   interactive vs one-shot (and `--prompt` forcing one-shot); the `jsoncfg.py` verbs
@@ -53,7 +53,7 @@ no network, no real credentials, so it runs exhaustively in CI with no podman. W
     hand-placed-wins fold, and the fail-closed negatives: unknown name, missing profile,
     missing store, non-conforming skill).
   - **G7** mcp (one-shot `--strict-mcp-config --mcp-config` flags, `[]` deny-all, absent = no
-    flags, multiple files ordered + basename-collision prefixes, interactive `AGENTDEV_MCP_ARGS`,
+    flags, multiple files ordered + basename-collision prefixes, interactive `BOTBRIG_MCP_ARGS`,
     and the fail-closed negatives: non-claude agent, missing file).
   - **G8** host_login (plan line when `true`, absent when `false`/omitted, `CLAUDE_CONFIG_DIR`
     honored, the live credentials path never in the podman command, the token never printed, and
@@ -94,7 +94,7 @@ slash, a system-path mount name (`etc`), and a missing mount source.
 ## Tier B — live behavioral tests (small, gated)
 
 `tests/live.sh` (`make test-live`) launches real containers and asserts enforcement, not just the
-plan. Each probe runs `agentdev -c <cfg> -- bash -lc '<probe>'` with a per-case config (built by
+plan. Each probe runs `botbrig -c <cfg> -- bash -lc '<probe>'` with a per-case config (built by
 the `adev` helper). Checks:
 
 - **ro workspace** → `touch /ws/x` fails; rw → succeeds.
@@ -112,7 +112,7 @@ the `adev` helper). Checks:
   on an empty one); a file placed in `agent_folder/.claude` is visible at `/home/developer/.claude`.
 - **skills** → a `skills.include` skill is present at `/home/developer/.claude/skills/<name>` and is
   **not writable** inside (the read-only mount holds against the agent).
-- **mcp** → an `mcp` config file is staged by index at `/home/developer/.agentdev-mcp/00.json` and is
+- **mcp** → an `mcp` config file is staged by index at `/home/developer/.botbrig-mcp/00.json` and is
   **not writable** inside (the read-only mount holds for MCP config too).
 - **host_login** (fake login via `CLAUDE_CONFIG_DIR`; the operator's real login is never used) → the
   staged login is present and writable inside; an in-container write leaves the host source
@@ -121,7 +121,7 @@ the `adev` helper). Checks:
   login wins and the home's file is left byte-identical.
 - **single-instance** → a second run on the same `mounts.agent_folder` is refused.
 - **egress log** → with `network.log: true`, a denied CONNECT is recorded in
-  `<agent_folder>/agentdev-egress.log`. The proxy sidecar runs as the host user (keep-id), so it
+  `<agent_folder>/botbrig-egress.log`. The proxy sidecar runs as the host user (keep-id), so it
   can write there. This needs no internet: the denial is logged before any upstream connect.
 - **network sink** → in `allowlist` and in `none` + `log`: a lookup of a unique name fails and the
   name is in the egress log; a direct TCP connection to `1.2.3.4:443` is refused within a second
@@ -131,16 +131,16 @@ the `adev` helper). Checks:
 - **network none** → `curl` fails; **allowlist** → a denied host is blocked (and an allowed host
   reachable where the environment has upstream egress).
 - **scoped cleanup** → the test's teardown removes its own leftover containers, and leaves the
-  operator's other agentdev containers running.
+  operator's other botbrig containers running.
 
 Gate on `command -v podman` + the image present; skip (not fail) otherwise. On exit, every live
 tier calls `remove_own_containers` from `tests/cleanup.sh`. It removes only what that run
 started:
 
-- agent containers whose `agentdev.home` label is under the test's `$ROOT`;
+- agent containers whose `botbrig.home` label is under the test's `$ROOT`;
 - proxy and sink sidecars that did not exist when the test began.
 
-It never touches the operator's own agentdev sessions.
+It never touches the operator's own botbrig sessions.
 
 ## Tier C — live agent persistence (gated, real model cost)
 
@@ -148,14 +148,14 @@ It never touches the operator's own agentdev sessions.
 persistence end to end, all through one config file (`mounts.agent_folder` set):
 
 1. seed the home with a no-op launch;
-2. one-shot run 1 (`agentdev -c <cfg> --prompt <file>`) writes a secret into the home and leaves a
+2. one-shot run 1 (`botbrig -c <cfg> --prompt <file>`) writes a secret into the home and leaves a
    session transcript (history);
 3. hard-assert on the host that both persisted into the `agent_folder`;
 4. one-shot run 2 (fresh session, same home) whose prompt can only succeed by reading the persisted
    secret — retried once, then fails.
 
 Auth prefers the operator's own subscription via `"host_login": true`, so this tier is also the
-end-to-end proof of that feature: agentdev stages a per-run copy of the host login, and only the
+end-to-end proof of that feature: botbrig stages a per-run copy of the host login, and only the
 credentials file crosses — never the operator's `projects/` or history — so the transcript
 assertion stays honest (`projects/` starts empty and can only fill from this run). A final
 host-side check asserts the login never persisted into the agent home. With no host login it

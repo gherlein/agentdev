@@ -1,6 +1,7 @@
 #!/bin/bash
-# install-skills.sh - install agentdev's skills (skills/<name>/) into a skills store the
-# way sm's install-skill does: store = $1, else $SM_DEFAULT_STORE_DIR, else ~/skills.
+# install-skills.sh - install botbrig's skills (skills/<name>/) into a skills store the
+# way sm's install-skill does. The store ($1) is required and has no default, not even
+# $SM_DEFAULT_STORE_DIR, so the skills never land in a folder sm does not read.
 # Each skill's directory name must equal its frontmatter name. An identical installed
 # copy is a no-op; a different one is refused (exit 3) unless FORCE=1. Each write is
 # staged beside the store and renamed into place, so no partial skill is ever left.
@@ -10,13 +11,11 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 src="$here/skills"
 
-if [[ -n "${1:-}" ]]; then
-  store=$1
-elif [[ -n "${SM_DEFAULT_STORE_DIR+x}" ]]; then
-  [[ -n "$SM_DEFAULT_STORE_DIR" ]] || { echo "Error: SM_DEFAULT_STORE_DIR is set but empty" >&2; exit 1; }
-  store=$SM_DEFAULT_STORE_DIR
-else
-  store="$HOME/skills"
+store=${1:-}
+if [[ -z "$store" ]]; then
+  echo "Error: no skills store given. Usage: make install-skills SKILLS_DIR=<dir>" >&2
+  echo "       Use a folder listed in sources of ~/.config/skills-mapper/config.json." >&2
+  exit 2
 fi
 store=${store/#\~/$HOME}
 [[ "$store" == /* ]] || store="$PWD/$store"

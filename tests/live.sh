@@ -11,8 +11,8 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
-AD="$REPO/agentdev"
-IMAGE="${IMAGE:-ghcr.io/gherlein/agentdev:latest}"
+AD="$REPO/botbrig"
+IMAGE="${IMAGE:-ghcr.io/gherlein/botbrig:latest}"
 RUN_TIMEOUT="${RUN_TIMEOUT:-90}"
 
 PASS=0; FAIL=0; SKIP=0
@@ -29,9 +29,9 @@ timeout 8 bash -c 'exec 3<>/dev/tcp/example.com/443' 2>/dev/null && HAVE_NET=yes
 
 # We deliberately do NOT override $HOME: rootless podman keeps its image store there.
 # The per-case config isolates the workspace and the agent home under $ROOT.
-ROOT="$(mktemp -d /tmp/agentdev-live.XXXX)"
+ROOT="$(mktemp -d /tmp/botbrig-live.XXXX)"
 . "$(dirname "${BASH_SOURCE[0]}")/cleanup.sh"
-PROXIES_BEFORE="$(agentdev_proxy_ids)"
+PROXIES_BEFORE="$(botbrig_proxy_ids)"
 trap 'remove_own_containers "$ROOT" "$PROXIES_BEFORE"; rm -rf "$ROOT"' EXIT
 WS="$ROOT/ws"; mkdir -p "$WS"
 
@@ -87,7 +87,7 @@ else
 fi
 
 echo "privileges:"
-out=$(adev '{}' -- bash -lc 'echo "UID:$(id -u)"; grep -E "^(NoNewPrivs|CapEff|CapPrm):" /proc/self/status; sudo -n true 2>/dev/null && echo SUDO_OK || echo SUDO_REFUSED; test -e /etc/sudoers.d/agentdev && echo SUDOERS || echo NO_SUDOERS')
+out=$(adev '{}' -- bash -lc 'echo "UID:$(id -u)"; grep -E "^(NoNewPrivs|CapEff|CapPrm):" /proc/self/status; sudo -n true 2>/dev/null && echo SUDO_OK || echo SUDO_REFUSED; test -e /etc/sudoers.d/botbrig && echo SUDOERS || echo NO_SUDOERS')
 grep -q "^UID:$(id -u)$" <<<"$out" && ok "the agent runs as the host UID" || bad "the agent runs as the host UID" "$out"
 grep -qP '^NoNewPrivs:\s*1$' <<<"$out" && ok "no-new-privileges is set" || bad "no-new-privileges is set" "$out"
 grep -qP '^CapEff:\s*0+$' <<<"$out" && grep -qP '^CapPrm:\s*0+$' <<<"$out" \
@@ -166,8 +166,8 @@ echo "mcp (read-only mount):"
 MC="$ROOT/mcpcfg"; mkdir -p "$MC"
 printf '{"mcpServers":{"demo":{"command":"true"}}}' > "$MC/m.json"
 out=$(adev "{\"mcp\":[\"$MC/m.json\"]}" -- bash -lc '
-  test -f /home/developer/.agentdev-mcp/00.json || { echo NOMCP; exit 0; }
-  echo X > /home/developer/.agentdev-mcp/00.json 2>/dev/null && echo WRITABLE || echo READONLY')
+  test -f /home/developer/.botbrig-mcp/00.json || { echo NOMCP; exit 0; }
+  echo X > /home/developer/.botbrig-mcp/00.json 2>/dev/null && echo WRITABLE || echo READONLY')
 grep -q READONLY <<<"$out" && ok "selected mcp config present and read-only inside" || bad "selected mcp config present and read-only inside" "$out"
 
 echo "host_login (per-run copy of the host login):"
@@ -221,7 +221,7 @@ echo "egress log (network.log):"
 AH4="$ROOT/home-egress"
 adev "{\"network\":{\"mode\":\"allowlist\",\"allow\":[\"api.anthropic.com\"],\"log\":true},\"mounts\":{\"agent_folder\":\"$AH4\"}}" \
   -- bash -lc 'curl -sS -m 8 https://denied.example.org >/dev/null 2>&1; true' >/dev/null
-if grep -qP '\tDENY\tCONNECT\tdenied\.example\.org:443' "$AH4/agentdev-egress.log" 2>/dev/null; then
+if grep -qP '\tDENY\tCONNECT\tdenied\.example\.org:443' "$AH4/botbrig-egress.log" 2>/dev/null; then
   ok "egress log written into the agent folder (DENY recorded)"
 else
   bad "egress log written into the agent folder (DENY recorded)" "$(ls -la "$AH4" 2>&1)"
@@ -244,7 +244,7 @@ except OSError:
 socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", ("9.9.9.9", 53))
 print("PROBE_DONE")
 PY
-SINKS_BEFORE=$(podman ps -aq --filter label=agentdev.sink | wc -l)
+SINKS_BEFORE=$(podman ps -aq --filter label=botbrig.sink | wc -l)
 # sink_case LABEL NETWORK_JSON HOME - run the probe, then check its output and the egress log.
 sink_case() {
   local label="$1" net="$2" home="$3" name="n$RANDOM$RANDOM" out log
@@ -253,7 +253,7 @@ sink_case() {
     python3 /ws/sink_probe.py $name
     sudo -n ip route del local default dev lo 2>/dev/null && echo ROUTE_CHANGED || echo ROUTE_LOCKED
     curl -sS -m 8 https://denied.example.org >/dev/null 2>&1; true")
-  log="$home/agentdev-egress.log"
+  log="$home/botbrig-egress.log"
   grep -q PROBE_DONE <<<"$out" || { bad "$label: probe ran" "$out"; return; }
   grep -q DNS_REFUSED <<<"$out" && ok "$label: a lookup of an outside name fails" || bad "$label: a lookup of an outside name fails" "$out"
   grep -qP "\tDENY\tDNS\texfil-$name\.attacker\.example\tA$" "$log" 2>/dev/null \
@@ -271,12 +271,12 @@ sink_case() {
     || bad "$label: the agent cannot change the sink's routes, even as root" "$out"
 }
 sink_case "allowlist" '{"mode":"allowlist","allow":["api.anthropic.com"],"log":true}' "$ROOT/home-sink-allow"
-grep -qP '\tDENY\tCONNECT\tdenied\.example\.org:443' "$ROOT/home-sink-allow/agentdev-egress.log" 2>/dev/null \
+grep -qP '\tDENY\tCONNECT\tdenied\.example\.org:443' "$ROOT/home-sink-allow/botbrig-egress.log" 2>/dev/null \
   && ok "allowlist: the proxy is still reached from the sink's namespace" \
-  || bad "allowlist: the proxy is still reached from the sink's namespace" "$(cat "$ROOT/home-sink-allow/agentdev-egress.log" 2>&1)"
+  || bad "allowlist: the proxy is still reached from the sink's namespace" "$(cat "$ROOT/home-sink-allow/botbrig-egress.log" 2>&1)"
 sink_case "none + log" '{"mode":"none","log":true}' "$ROOT/home-sink-none"
-[[ "$(podman ps -aq --filter label=agentdev.sink | wc -l)" -le "$SINKS_BEFORE" ]] \
-  && ok "every sink is removed when its run ends" || bad "every sink is removed when its run ends" "$(podman ps -a --filter label=agentdev.sink)"
+[[ "$(podman ps -aq --filter label=botbrig.sink | wc -l)" -le "$SINKS_BEFORE" ]] \
+  && ok "every sink is removed when its run ends" || bad "every sink is removed when its run ends" "$(podman ps -a --filter label=botbrig.sink)"
 rm -f "$WS/sink_probe.py"
 
 if [[ "$HAVE_NET" == yes ]]; then
@@ -309,18 +309,18 @@ else
 fi
 
 echo "test cleanup is scoped (never touches the operator's own sessions):"
-# A bystander stands in for an agentdev session the operator is running right now: its home is
+# A bystander stands in for an botbrig session the operator is running right now: its home is
 # outside $ROOT and its proxy existed before this test started.
-BYSTANDER_HOME="$(mktemp -d /tmp/agentdev-bystander.XXXX)"
-by_home=$(podman run -d --label "agentdev.home=$BYSTANDER_HOME" --entrypoint sleep "$IMAGE" 120)
-by_proxy=$(podman run -d --label agentdev.proxy=bystander --entrypoint sleep "$IMAGE" 120)
-BEFORE_SCOPE="$(agentdev_proxy_ids)"
-own_home=$(podman run -d --label "agentdev.home=$ROOT/scoped-home" --entrypoint sleep "$IMAGE" 120)
-own_proxy=$(podman run -d --label agentdev.proxy=own --entrypoint sleep "$IMAGE" 120)
+BYSTANDER_HOME="$(mktemp -d /tmp/botbrig-bystander.XXXX)"
+by_home=$(podman run -d --label "botbrig.home=$BYSTANDER_HOME" --entrypoint sleep "$IMAGE" 120)
+by_proxy=$(podman run -d --label botbrig.proxy=bystander --entrypoint sleep "$IMAGE" 120)
+BEFORE_SCOPE="$(botbrig_proxy_ids)"
+own_home=$(podman run -d --label "botbrig.home=$ROOT/scoped-home" --entrypoint sleep "$IMAGE" 120)
+own_proxy=$(podman run -d --label botbrig.proxy=own --entrypoint sleep "$IMAGE" 120)
 remove_own_containers "$ROOT" "$BEFORE_SCOPE"
 alive() { podman container exists "$1"; }
-alive "$by_home" && alive "$by_proxy" && ok "operator's own agentdev containers survive test cleanup" \
-  || bad "operator's own agentdev containers survive test cleanup" "bystander removed"
+alive "$by_home" && alive "$by_proxy" && ok "operator's own botbrig containers survive test cleanup" \
+  || bad "operator's own botbrig containers survive test cleanup" "bystander removed"
 ! alive "$own_home" && ! alive "$own_proxy" && ok "the test's own leftover containers are removed" \
   || bad "the test's own leftover containers are removed" "own container still present"
 # --ignore: the test's own two are already gone, and without it podman skips the rest.
@@ -330,30 +330,30 @@ alive "$by_home" || alive "$by_proxy" \
   || ok "bystander containers removed after the scoping check"
 rmdir "$BYSTANDER_HOME"
 
-echo "a signal to agentdev stops its container (timeout, kill, a wrapper's Ctrl-C):"
-# bash defers its traps while a foreground child runs, and podman never sees agentdev's signal,
+echo "a signal to botbrig stops its container (timeout, kill, a wrapper's Ctrl-C):"
+# bash defers its traps while a foreground child runs, and podman never sees botbrig's signal,
 # so without forwarding the agent keeps running and the network is never torn down.
 AH5="$ROOT/home-signal"
-NETS_BEFORE=$(podman network ls --format '{{.Name}}' | grep -c '^agentdev-' || true)
-# adev writes the config (the dry run launches nothing); agentdev itself is then started
+NETS_BEFORE=$(podman network ls --format '{{.Name}}' | grep -c '^botbrig-' || true)
+# adev writes the config (the dry run launches nothing); botbrig itself is then started
 # directly, so $! is the launcher and not a wrapping subshell.
 adev "{\"network\":{\"mode\":\"allowlist\",\"allow\":[\"api.anthropic.com\"]},\"mounts\":{\"agent_folder\":\"$AH5\"}}" \
   --dry-run >/dev/null
 "$AD" -c "$ROOT/config.json" -- bash -lc 'sleep 300' >/dev/null 2>&1 &
 ADEV_PID=$!
 for _ in $(seq 1 60); do
-  [[ -n "$(podman ps -q --filter "label=agentdev.home=$AH5")" ]] && break
+  [[ -n "$(podman ps -q --filter "label=botbrig.home=$AH5")" ]] && break
   sleep 1
 done
 kill -TERM "$ADEV_PID"
 for _ in $(seq 1 30); do kill -0 "$ADEV_PID" 2>/dev/null || break; sleep 1; done
-kill -0 "$ADEV_PID" 2>/dev/null && bad "agentdev exits on SIGTERM" "still running" || ok "agentdev exits on SIGTERM"
-left_ctr=$(podman ps -aq --filter "label=agentdev.home=$AH5")
-NETS_AFTER=$(podman network ls --format '{{.Name}}' | grep -c '^agentdev-' || true)
+kill -0 "$ADEV_PID" 2>/dev/null && bad "botbrig exits on SIGTERM" "still running" || ok "botbrig exits on SIGTERM"
+left_ctr=$(podman ps -aq --filter "label=botbrig.home=$AH5")
+NETS_AFTER=$(podman network ls --format '{{.Name}}' | grep -c '^botbrig-' || true)
 [[ -z "$left_ctr" ]] && ok "SIGTERM leaves no agent container running" \
   || bad "SIGTERM leaves no agent container running" "container $left_ctr"
 [[ "$NETS_AFTER" -le "$NETS_BEFORE" ]] && ok "SIGTERM tears down the allowlist networks" \
-  || bad "SIGTERM tears down the allowlist networks" "$(podman network ls --format '{{.Name}}' | grep '^agentdev-')"
+  || bad "SIGTERM tears down the allowlist networks" "$(podman network ls --format '{{.Name}}' | grep '^botbrig-')"
 kill -KILL "$ADEV_PID" 2>/dev/null; podman rm -f -t 0 --ignore $left_ctr >/dev/null 2>&1
 
 echo

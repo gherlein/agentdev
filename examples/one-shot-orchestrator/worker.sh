@@ -1,5 +1,5 @@
 #!/bin/bash
-# worker.sh — runs INSIDE the agentdev container as the one-shot command.
+# worker.sh — runs INSIDE the botbrig container as the one-shot command.
 #
 # It reads the task from the channel's in/, runs the agent, and publishes the
 # answer to out/result.txt with an ATOMIC rename. The master only reacts after

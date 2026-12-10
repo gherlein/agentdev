@@ -1,0 +1,12 @@
+{
+  "//": "Profile for developing botbrig itself. make test and make lint run inside (bash + python3, offline). make build, test-live* and make release need podman or withgh, so run them on the host. Commits work inside; push from the host.",
+  "image": "ghcr.io/gherlein/botbrig:latest",
+  "workspace": { "source": ".", "mount": "work" },
+  "network": {
+    "mode": "allowlist",
+    "allow": ["api.anthropic.com", "platform.claude.com", "github.com", "api.github.com", "codeload.github.com", "*.githubusercontent.com"],
+    "log": true
+  },
+  "mounts": { "agent_folder": "~/.botbrig/homes/botbrig" },
+  "host_login": true
+}

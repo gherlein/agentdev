@@ -1,14 +1,14 @@
 #!/bin/bash
-# orchestrate.sh — a minimal "master" that fans out one-shot agentdev runs and
+# orchestrate.sh — a minimal "master" that fans out one-shot botbrig runs and
 # collects each result as a file.
 #
 # Model (see ../../docs/managing-context-and-memory.md):
-#   - ONE clean agentdev container per task — each gets its own throwaway home,
+#   - ONE clean botbrig container per task — each gets its own throwaway home,
 #     takes no profile lock, and so runs fully concurrently;
 #   - each worker is driven by a generated per-run config file; data comes back
 #     through a per-run CHANNEL dir bind-mounted read-write (mounts.read_write) at
 #     /external/<run> inside the container;
-#   - the COMPLETION SIGNAL is the child process exiting: agentdev runs `podman
+#   - the COMPLETION SIGNAL is the child process exiting: botbrig runs `podman
 #     run --rm` in the foreground, so the launcher (our child) lives exactly as
 #     long as the container. When `wait` returns, we read out/result.txt.
 #
@@ -16,10 +16,10 @@
 # the exit is the trigger and the file is the payload.
 set -euo pipefail
 
-AGENTDEV="${AGENTDEV:-agentdev}"                    # override to a shim for selftest
-# If AGENTDEV is given as a path, resolve it absolutely: each child cd's to
+BOTBRIG="${BOTBRIG:-botbrig}"                    # override to a shim for selftest
+# If BOTBRIG is given as a path, resolve it absolutely: each child cd's to
 # $WORKSPACE before exec, so a relative path would stop resolving there.
-[[ "$AGENTDEV" == */* ]] && AGENTDEV=$(realpath "$AGENTDEV")
+[[ "$BOTBRIG" == */* ]] && BOTBRIG=$(realpath "$BOTBRIG")
 MAXJOBS="${MAXJOBS:-4}"                             # max concurrent containers
 CHANNEL_ROOT="${CHANNEL_ROOT:-$(mktemp -d "${TMPDIR:-/tmp}/agentctl.XXXXXX")}"
 WORKSPACE="${WORKSPACE:-$(mktemp -d "${TMPDIR:-/tmp}/agentws.XXXXXX")}"
@@ -39,7 +39,7 @@ fi
 
 echo "channel root: $CHANNEL_ROOT"
 echo "workspace:    $WORKSPACE"
-echo "tasks:        ${#tasks[@]}   maxjobs: $MAXJOBS   agentdev: $AGENTDEV"
+echo "tasks:        ${#tasks[@]}   maxjobs: $MAXJOBS   botbrig: $BOTBRIG"
 echo
 
 declare -A RUN_OF        # pid -> run id
@@ -55,7 +55,7 @@ launch_one() {           # launch_one <n> <task> ; sets LAST_PID
   # shared workspace, the channel dir bind-mounted read-write at /external/<run>, and
   # a network that reaches only the model API (ORCH_ALLOW, space-separated, to widen it).
   # Credentials come from a .env/.envrc in the workspace.
-  cfg="$dir/agentdev-config.json"
+  cfg="$dir/botbrig-config.json"
   python3 - "$cfg" "$WORKSPACE" "$dir" "/external/$run" "${ORCH_ALLOW:-api.anthropic.com}" <<'PY'
 import json, sys
 cfg, ws, chan, dest, allow = sys.argv[1:6]
@@ -66,8 +66,8 @@ json.dump({
 }, open(cfg, "w"))
 PY
   (
-    exec "$AGENTDEV" -c "$cfg" -- bash "/external/$run/bin/worker.sh"
-  ) > "$dir/out/agentdev.log" 2>&1 &
+    exec "$BOTBRIG" -c "$cfg" -- bash "/external/$run/bin/worker.sh"
+  ) > "$dir/out/botbrig.log" 2>&1 &
   LAST_PID=$!
   RUN_OF[$LAST_PID]="$run"
   echo "  spawned $run (pid $LAST_PID): ${task:0:60}"
@@ -78,7 +78,7 @@ collect_one() {          # collect_one <run> <exit-code>
   if [[ "$rc" -eq 0 && -f "$dir/out/result.txt" ]]; then
     echo "  OK    $run  -> $dir/out/result.txt ($(wc -c < "$dir/out/result.txt") bytes)"
   else
-    echo "  FAIL  $run  (exit $rc)  see $dir/out/agentdev.log, $dir/out/stderr.log"
+    echo "  FAIL  $run  (exit $rc)  see $dir/out/botbrig.log, $dir/out/stderr.log"
   fi
 }
 

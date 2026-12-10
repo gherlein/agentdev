@@ -1,7 +1,7 @@
 #!/bin/bash
 # skills.sh - materialize a bundle of skills from the shared store into the agent's
 # .claude/skills, read-only. A `skills` block (a profile and/or an inline include list)
-# names skills in one flat store (the Skill Embedding Standard store). agentdev resolves
+# names skills in one flat store (the Skill Embedding Standard store). botbrig resolves
 # the set, folds in a persistent home's hand-placed skills (hand-placed wins on a name
 # collision), copies the final set into a per-run staging dir, and mounts that dir
 # read-only at .claude/skills.
@@ -34,7 +34,7 @@ skills_is_conforming() {
 # named but its file is missing.
 _skills_profile_names() {
   [[ -n "$SKILLS_PROFILE" ]] || return 0
-  local pf="${XDG_CONFIG_HOME:-$HOME/.config}/agentdev/profiles/$SKILLS_PROFILE"
+  local pf="${XDG_CONFIG_HOME:-$HOME/.config}/botbrig/profiles/$SKILLS_PROFILE"
   [[ -f "$pf" ]] || { echo "Error: skills.profile '$SKILLS_PROFILE': no profile file at $pf" >&2; return 1; }
   local line
   while IFS= read -r line || [[ -n "$line" ]]; do

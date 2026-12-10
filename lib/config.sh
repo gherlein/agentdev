@@ -1,5 +1,5 @@
 #!/bin/bash
-# config.sh - the single JSON config file for agentdev. One file defines a launch;
+# config.sh - the single JSON config file for botbrig. One file defines a launch;
 # there is no user layer and no environment-variable input. The file is validated
 # fail-closed against the schema in jsoncfg.py before any key is read. Relative paths
 # resolve against the directory that holds the file.
@@ -19,7 +19,7 @@
 #
 # Requires: $LIBDIR set (for jsoncfg.py), python3.
 
-JSON_CONFIG="${JSON_CONFIG:-./agentdev-config.json}"
+JSON_CONFIG="${JSON_CONFIG:-./botbrig-config.json}"
 JSON_CONFIG_EXPLICIT="${JSON_CONFIG_EXPLICIT:-no}"
 
 # expand_tilde PATH - replace a leading ~ with $HOME; leave other paths intact.
@@ -81,7 +81,7 @@ load_config() {
     CONFIG_DIR="$PWD"
   fi
 
-  IMAGE=$(cfg_scalar "image" "ghcr.io/gherlein/agentdev:latest")
+  IMAGE=$(cfg_scalar "image" "ghcr.io/gherlein/botbrig:latest")
 
   # --- workspace ---
   WS_SOURCE=$(cfg_path "workspace.source" ".")

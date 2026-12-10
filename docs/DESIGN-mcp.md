@@ -2,8 +2,8 @@
 
 ## Intent
 
-Let a single agentdev config say exactly which MCP servers an agent may use, by
-pointing at MCP config files on disk. agentdev copies those files into the container
+Let a single botbrig config say exactly which MCP servers an agent may use, by
+pointing at MCP config files on disk. botbrig copies those files into the container
 and wires the agent to load **only** them. The config file stays the source of
 truth; nothing about MCP persists in the container.
 
@@ -12,7 +12,7 @@ bundle of skills; `mcp` materializes a controlled set of MCP server definitions.
 
 ## The problem today
 
-agentdev has no MCP surface at all. MCP reaches a launched agent only as a side
+botbrig has no MCP surface at all. MCP reaches a launched agent only as a side
 effect of mounting its home: Claude reads servers from the mounted `.claude.json`
 (user + local scope), the workspace `.mcp.json` (project scope), and plugin
 servers. There is no way for the launch config to say "this run gets these servers
@@ -28,7 +28,7 @@ each is controlled.
 - For a one-shot (headless) run, enforce it as a true allowlist: the agent loads
   **only** those servers, nothing inherited from the mounted home.
 - Config is the source of truth; recomputed every launch; nothing persists.
-- agentdev does the copying. No dependency on `sm`, `claude mcp`, or editing the
+- botbrig does the copying. No dependency on `sm`, `claude mcp`, or editing the
   agent's home state.
 - Fail closed: a missing, unreadable, or malformed file aborts the launch.
 - Keep credentials out of the files via `${VAR}` references (never copy a literal
@@ -39,11 +39,11 @@ each is controlled.
 - **Not** a controller for claude.ai connectors (Atlassian, Slack, M365, …). Those
   are account-side, gated by `/mcp`, and cannot be set by files or flags. The only
   lever for them is denying egress with `network.mode`. Stated, not solved.
-- **Not** hard enforcement for interactive runs. agentdev launches only a `bash`
+- **Not** hard enforcement for interactive runs. botbrig launches only a `bash`
   shell for interactive; it never constructs the `claude` command, so it cannot
   force a CLI flag onto it. Interactive control is advisory + `network.mode` backstop
   (see "Interactive is soft").
-- **Not** a server installer. agentdev stages *config*, not server binaries. A
+- **Not** a server installer. botbrig stages *config*, not server binaries. A
   stdio server whose `command` is absent from the image simply fails to start; a
   remote server needs egress that `network.mode` governs. Config ≠ server.
 - No signature/hash verification of the config files (MCP03 manifest-integrity is
@@ -57,11 +57,11 @@ A top-level array of paths to MCP config files on the host:
 
 ```jsonc
 {
-  "image": "agentdev:latest",
+  "image": "botbrig:latest",
   "workspace": { "source": ".", "mount": "ws" },
   "network": { "mode": "allowlist", "allow": ["api.anthropic.com"] },
   "mcp": [
-    "~/.config/agentdev/mcp/codebase-memory.json",
+    "~/.config/botbrig/mcp/codebase-memory.json",
     "./ci-servers.json"
   ]
 }
@@ -86,7 +86,7 @@ home.
 
 | Config | Meaning |
 |---|---|
-| no `mcp` key | agentdev does not touch MCP — the agent inherits whatever the mounted home provides (today's behavior). |
+| no `mcp` key | botbrig does not touch MCP — the agent inherits whatever the mounted home provides (today's behavior). |
 | `"mcp": []` | present but empty — a deliberate **deny-all**: a one-shot run gets `--strict-mcp-config` with no config files, so zero MCP servers load (a hardened, MCP-free run). |
 | `"mcp": [ … ]` | the listed files are the allowlist. |
 
@@ -101,10 +101,10 @@ flowchart TD
   A["mcp: [ file, file, ... ]"] --> B["resolve_file each (anchored)\nfail closed if missing/unreadable"]
   B --> V["validate JSON: top-level mcpServers object\nfail closed if malformed"]
   V --> C["copy each into a per-run staging dir\n(one mktemp -d, cleaned on exit)"]
-  C --> M["one read-only bind mount:\nstaging -> /home/developer/.agentdev-mcp (ro)"]
+  C --> M["one read-only bind mount:\nstaging -> /home/developer/.botbrig-mcp (ro)"]
   M --> R{"run mode?"}
   R -->|one-shot| F["build: claude --strict-mcp-config\n  --mcp-config /…/a.json --mcp-config /…/b.json -p …"]
-  R -->|interactive| H["export AGENTDEV_MCP_ARGS + print the exact flags;\nno enforcement (soft)"]
+  R -->|interactive| H["export BOTBRIG_MCP_ARGS + print the exact flags;\nno enforcement (soft)"]
   F --> N["network.mode allowlist = the real boundary\nfor remote servers; image contents bound stdio"]
   H --> N
 ```
@@ -116,7 +116,7 @@ container-side collision check, and cleanup folded into `cleanup_run`.
 
 ### One-shot (enforced)
 
-agentdev builds the `claude … -p` command (`agentdev` line ~152 via
+botbrig builds the `claude … -p` command (`botbrig` line ~152 via
 `agent_headless_cmd`). It injects `--strict-mcp-config` and one `--mcp-config
 <container-path>` per staged file. `--strict-mcp-config` makes Claude ignore every
 other scope (user `~/.claude`, project `.mcp.json`, local `.claude.json`) and load
@@ -125,11 +125,11 @@ launch.
 
 ### Interactive is soft
 
-For interactive runs agentdev execs only `bash`; the operator runs `claude`
-themselves, and agentdev cannot attach a flag to a command it does not build. So:
+For interactive runs botbrig execs only `bash`; the operator runs `claude`
+themselves, and botbrig cannot attach a flag to a command it does not build. So:
 
 - The files are still staged and read-only mounted.
-- agentdev exports `AGENTDEV_MCP_ARGS="--strict-mcp-config --mcp-config … --mcp-config …"`
+- botbrig exports `BOTBRIG_MCP_ARGS="--strict-mcp-config --mcp-config … --mcp-config …"`
   and prints the exact `claude` invocation the operator can use.
 - No enforcement is claimed. The honest guarantee for interactive is the staged
   files plus `network.mode` as the backstop — exactly how the containment doc treats
@@ -149,7 +149,7 @@ not a mutation. This keeps "config is the source of truth, the home is not edite
 intact, matching the `skills` fold-don't-mutate posture.
 
 Interactive does not override the home (it cannot), so the home's MCP servers remain
-active there unless the operator opts into `AGENTDEV_MCP_ARGS`.
+active there unless the operator opts into `BOTBRIG_MCP_ARGS`.
 
 ## Validation and fail-closed
 
@@ -159,7 +159,7 @@ External input is the array of paths and the file contents. At the boundary:
    aborts the launch naming the path — in dry-run too, so a broken config is caught
    with no container. Host paths are passed as argv to `cp`/podman. The only mcp text
    spliced into the headless `bash -lc` command is the set of `--mcp-config` flags,
-   and agentdev names the staged files by index (`NN.json`), not from the operator's
+   and botbrig names the staged files by index (`NN.json`), not from the operator's
    basename — so no operator-controlled string reaches the command, and a crafted or
    spaced filename cannot inject or arg-split (MCP05).
 2. **Each file** is parsed as JSON and checked for a top-level `mcpServers` object.
@@ -174,12 +174,12 @@ External input is the array of paths and the file contents. At the boundary:
 
 - **MCP01 — credentials.** Documented convention: tokens are `${VAR}` references in
   the files (Claude expands them at load from the run's env; a one-shot already loads
-  `.env`), so the files stay commit-safe. agentdev never logs file contents and never
+  `.env`), so the files stay commit-safe. botbrig never logs file contents and never
   copies a file outside the per-run staging dir. If an operator puts a literal secret
   in a file, it lands only in the per-run staging dir (cleaned on exit) and in the
   container the agent is already trusted to run in.
 - **MCP05 — injection.** Staged files are named by index (`NN.json`), synthesized by
-  agentdev, so the `--mcp-config` values spliced into the headless command carry no
+  botbrig, so the `--mcp-config` values spliced into the headless command carry no
   operator text — a crafted or spaced basename cannot inject into the `bash -lc`
   string or arg-split the flag. Host paths are passed as argv to `cp`.
 - **MCP09 — shadow servers.** `--strict-mcp-config` is precisely the "only approved
@@ -195,17 +195,17 @@ External input is the array of paths and the file contents. At the boundary:
 ## Decisions (settled)
 
 - **A bare array of file paths**, not a `{store, profile, include}` block. The user
-  points at MCP config files they already have; agentdev invents no store layout or
+  points at MCP config files they already have; botbrig invents no store layout or
   naming convention. (Rejected: a names-plus-store design — more concepts; and a
-  filter-the-home design — would couple agentdev to Claude's multi-scope config
+  filter-the-home design — would couple botbrig to Claude's multi-scope config
   format, brittle.)
 - **Allowlist by construction.** The array is the allowlist; `--strict-mcp-config`
   always on for one-shot. No `strict` key.
 - **`[]` = deny-all**, absent = inherit-home (no-op). Distinguished via `_json has`.
 - **One read-only mount** of a per-run staging dir, any file count.
 - **claude-only**, fail closed for `omp`/`pi`.
-- **Interactive is advisory** (`AGENTDEV_MCP_ARGS` + printed flags); enforcement is
+- **Interactive is advisory** (`BOTBRIG_MCP_ARGS` + printed flags); enforcement is
   the one-shot path; `network.mode` is the backstop. Image `claude` wrapper deferred.
 - **Files validated** for well-formed `mcpServers` JSON; contents never logged.
 - **Staged by index** (`NN.json`), never by the operator's basename, so no
-  operator-controlled text reaches the headless command or `AGENTDEV_MCP_ARGS`.
+  operator-controlled text reaches the headless command or `BOTBRIG_MCP_ARGS`.

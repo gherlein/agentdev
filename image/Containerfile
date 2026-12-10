@@ -1,15 +1,15 @@
-# agentdev image — a hardened, non-root environment with the Claude Code CLI, the
-# herdr agent orchestrator, and the full localdev toolset. Built fresh for agentdev
+# botbrig image — a hardened, non-root environment with the Claude Code CLI, the
+# herdr agent orchestrator, and the full localdev toolset. Built fresh for botbrig
 # (its own entrypoint and identity); no dependency on localdev's image.
 #
-#   podman build -t ghcr.io/gherlein/agentdev:latest -f image/Containerfile image/
+#   podman build -t ghcr.io/gherlein/botbrig:latest -f image/Containerfile image/
 #
 # Multi-arch: linux/amd64 and linux/arm64.
 FROM debian:trixie-slim
 
-LABEL org.opencontainers.image.title="agentdev" \
+LABEL org.opencontainers.image.title="botbrig" \
       org.opencontainers.image.description="Isolated, config-driven dev container for coding agents (Claude Code, omp, pi), with the herdr orchestrator, Node, Go, Rust, and the full localdev toolset" \
-      org.opencontainers.image.source="https://github.com/gherlein/agentdev" \
+      org.opencontainers.image.source="https://github.com/gherlein/botbrig" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.vendor="Greg Herlein" \
       org.opencontainers.image.authors="Greg Herlein"
@@ -125,7 +125,7 @@ RUN . $NVM_DIR/nvm.sh && \
     NODE_OPTIONS="--max-old-space-size=4096" npm install -g \
     typescript ts-node pnpm eslint prettier && npm cache clean --force
 
-# --- shell setup: nvm lazy-load, PATH, aliases, agentdev indicator ----------
+# --- shell setup: nvm lazy-load, PATH, aliases, botbrig indicator ----------
 RUN { \
     echo 'export NVM_DIR=/usr/local/nvm'; \
     echo 'nvm() { unset -f nvm node npm npx; . "$NVM_DIR/nvm.sh"; nvm "$@"; }'; \
@@ -136,10 +136,10 @@ RUN { \
     echo 'alias emacs=mg'; \
     echo 'alias clauded="claude --dangerously-skip-permissions"'; \
     echo 'eval "$(direnv hook bash)" 2>/dev/null || true'; \
-    echo 'if [[ -n "$AGENTDEV_WORKDIR" && -d "$AGENTDEV_WORKDIR" ]]; then cd "$AGENTDEV_WORKDIR"; elif [[ -n "$WORKSPACE" && -d "$WORKSPACE" ]]; then cd "$WORKSPACE"; fi'; \
-    echo 'export AGENTDEV=1; export container=podman; export debian_chroot=agentdev'; \
-    echo '__agentdev_tag="\[\e[1;36m\][agentdev]\[\e[0m\] "'; \
-    echo 'case "$PS1" in *"[agentdev]"*) ;; *) PS1="${__agentdev_tag}${PS1}";; esac'; \
+    echo 'if [[ -n "$BOTBRIG_WORKDIR" && -d "$BOTBRIG_WORKDIR" ]]; then cd "$BOTBRIG_WORKDIR"; elif [[ -n "$WORKSPACE" && -d "$WORKSPACE" ]]; then cd "$WORKSPACE"; fi'; \
+    echo 'export BOTBRIG=1; export container=podman; export debian_chroot=botbrig'; \
+    echo '__botbrig_tag="\[\e[1;36m\][botbrig]\[\e[0m\] "'; \
+    echo 'case "$PS1" in *"[botbrig]"*) ;; *) PS1="${__botbrig_tag}${PS1}";; esac'; \
     } >> /etc/bash.bashrc
 
 # --- C/C++ build toolchain (native deps for Rust crates, bindgen, cross linkers) ---
@@ -180,7 +180,7 @@ RUN mkdir -p "$HOME/.npm-global" && npm config set prefix "$HOME/.npm-global"
 # Claude Code (native installer)
 RUN curl -fsSL https://claude.ai/install.sh | bash
 
-# herdr — agent orchestrator (tmux-like) used to drive agentdev sessions
+# herdr — agent orchestrator (tmux-like) used to drive botbrig sessions
 RUN curl -fsSL https://herdr.dev/install.sh | sh && herdr --version
 
 # uv (with retry)
@@ -250,20 +250,20 @@ RUN curl -L --proto '=https' --tlsv1.2 -sSf \
 # host-mounted ~/bin last so container tools win over host binaries
 ENV PATH="${PATH}:/home/developer/bin"
 
-# --- entrypoint (agentdev's own: UID remap + host-home symlink + gosu) -------
+# --- entrypoint (botbrig's own: UID remap + host-home symlink + gosu) -------
 USER root
 # Login shells (every one-shot runs through `bash -lc`) get PATH reset by Debian's
 # /etc/profile, dropping Go, Node, npm-global and pi. Restore the image's full PATH.
-RUN printf 'export PATH="%s"\n' "$PATH" > /etc/profile.d/00-agentdev-path.sh
+RUN printf 'export PATH="%s"\n' "$PATH" > /etc/profile.d/00-botbrig-path.sh
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 # The egress allowlist proxy (lib/net.sh runs it in a sidecar from this image, so
 # it is version-locked to the image digest and needs no host-side copy).
-COPY proxy.py /usr/local/bin/agentdev-proxy.py
-RUN chmod +x /usr/local/bin/agentdev-proxy.py
+COPY proxy.py /usr/local/bin/botbrig-proxy.py
+RUN chmod +x /usr/local/bin/botbrig-proxy.py
 # The network sink (lib/net.sh runs it in a second sidecar whose network namespace the agent
 # joins): routes every outside address back, logs each attempt, refuses all DNS.
-COPY sink.py /usr/local/bin/agentdev-sink.py
-RUN chmod +x /usr/local/bin/agentdev-sink.py
+COPY sink.py /usr/local/bin/botbrig-sink.py
+RUN chmod +x /usr/local/bin/botbrig-sink.py
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 CMD ["bash"]

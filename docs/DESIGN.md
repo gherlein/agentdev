@@ -1,19 +1,19 @@
 
 
 
-# agentdev — Technical Design
+# botbrig — Technical Design
 
 > Companion to [`VISION.md`](./VISION.md) and [`README.md`](./README.md). This document
 > specifies the implementation: the component breakdown, the one config file and its schema,
 > the agent table, and the mount algorithm. It describes the code as it stands.
 >
 > **One config file defines the launch.** A run is **interactive** by default; adding a
-> `one-shot` block makes agentdev run the named agent headless on a prompt and exit. The agent's
+> `one-shot` block makes botbrig run the named agent headless on a prompt and exit. The agent's
 > on-disk state is just **host folders you mount** (`mounts.agent_folder`, with optional
 > `mounts.history` / `mounts.memory` redirects). Credentials come from a `.env`/`.envrc` in the
 > workspace, never the config. The CLI is `--dry-run`, `-c`, `--prompt`, and `-- command`.
 
-**agentdev is self-contained.** It ships its own container image, entrypoint, and mount library,
+**botbrig is self-contained.** It ships its own container image, entrypoint, and mount library,
 and depends only on `podman` and `python3`. It adopts localdev's hardening (non-root user,
 `--userns=keep-id`, external mounts, TLS/SSH passthrough) and implements all of it itself, while
 inverting the one choice that matters: the agent's home is a folder you mount, never the host's
@@ -26,8 +26,8 @@ and config in a writable mount are read-only (VISION §5a).
 ## 1. Architecture overview
 
 ```
-agentdev (this repo)
-├── agentdev                  ← the launcher (bash); the only entry point
+botbrig (this repo)
+├── botbrig                  ← the launcher (bash); the only entry point
 ├── lib/
 │   ├── config.sh             ← resolve + validate the one config file; settle every key
 │   ├── jsoncfg.py            ← the strict schema + reader (get | list | rows | has | check | validate)
@@ -37,7 +37,7 @@ agentdev (this repo)
 │   ├── hostrun.py            ← snapshot host-run files before a run; report what changed after it
 │   └── net.sh                ← network modes + the egress proxy and network sink sidecars
 ├── image/
-│   ├── Containerfile         ← builds ghcr.io/gherlein/agentdev (hardened, non-root; claude/omp/pi + herdr)
+│   ├── Containerfile         ← builds ghcr.io/gherlein/botbrig (hardened, non-root; claude/omp/pi + herdr)
 │   ├── entrypoint.sh         ← UID/GID remap, host-home symlink, CA rebuild, gosu exec
 │   ├── proxy.py              ← egress allowlist proxy, run as a sidecar from this image
 │   └── sink.py               ← network sink: owns the agent's network namespace, refuses DNS, logs bypass attempts
@@ -65,20 +65,20 @@ The launcher always starts it as container root (`--user 0`; under `--userns=kee
 subordinate host UID, not host root). It removes the passwd entry podman injects for a host UID
 other than 1000, `usermod`/`groupmod`s the `developer` user to `$HOST_UID`/`$HOST_GID`, renames its
 login to `$HOST_USER`, points its home at `$HOST_HOME`, creates the **`$HOST_HOME →
-/home/developer` symlink** (so an absolute `$HOME` resolves), writes `/etc/sudoers.d/agentdev` only
-when `AGENTDEV_SUDO=1` (and removes it otherwise), optionally rebuilds the CA trust bundle, then
+/home/developer` symlink** (so an absolute `$HOME` resolves), writes `/etc/sudoers.d/botbrig` only
+when `BOTBRIG_SUDO=1` (and removes it otherwise), optionally rebuilds the CA trust bundle, then
 `exec gosu "$HOST_USER" "$@"`. A hardened run (the default) carries `--security-opt
 no-new-privileges`, `--cap-drop all` and `--cap-add` for only `CHOWN DAC_OVERRIDE FOWNER SETUID
 SETGID` (the launcher's `ENTRYPOINT_CAPS`); after `gosu` the user holds no capabilities, and
 `no-new-privileges` keeps setuid binaries (`sudo`, `newuidmap`) from regaining any. A `"sudo": true`
-run gets `-e AGENTDEV_SUDO=1` and podman's default capabilities instead. The symlink is why the launcher can
+run gets `-e BOTBRIG_SUDO=1` and podman's default capabilities instead. The symlink is why the launcher can
 mount the agent home at `/home/developer/.claude` while the agent still sees it at `$HOME/.claude`.
 
 ---
 
 ## 2. The config file
 
-The sole format is one JSON file, chosen by `-c` → `$AGENTDEV_CONFIG` → `./agentdev-config.json`.
+The sole format is one JSON file, chosen by `-c` → `$BOTBRIG_CONFIG` → `./botbrig-config.json`.
 It is validated **fail-closed** by `jsoncfg.py validate` before any key is read: an unknown or
 misspelled key, a wrong type, or a value outside its enum aborts and names the key. Keys beginning
 with `//` are comments. Relative paths resolve against the config file's directory.
@@ -127,9 +127,9 @@ and `pi`'s headless command and model env are best-effort (VISION §9).
 ## 4. Control flow of one launch
 
 ```
-agentdev [--dry-run] [-c <config>] [--prompt <file>] [-- command...]
+botbrig [--dry-run] [-c <config>] [--prompt <file>] [-- command...]
   │
-  ├─ resolve config path (-c > $AGENTDEV_CONFIG > ./agentdev-config.json); load_config: validate + settle
+  ├─ resolve config path (-c > $BOTBRIG_CONFIG > ./botbrig-config.json); load_config: validate + settle
   ├─ resolve workspace.source; DIR_NAME = workspace.mount or basename; ENC = -<DIR_NAME>
   ├─ RUN_MODE = one-shot if (one-shot block present OR --prompt) else interactive
   │     one-shot: validate agent; resolve + mount the prompt ro; COMMAND = bash -lc "<load .env/.envrc>; <headless cmd>"
@@ -141,7 +141,7 @@ agentdev [--dry-run] [-c <config>] [--prompt <file>] [-- command...]
   │                  mounts locked; writable roots collected for the host-run review)
   ├─ collect_ssh_mount (workspace.ssh: agent socket + known_hosts); model env (one-shot + agent model env); userns; workspace.usb
   ├─ setup_network (off | none [+ sink if log] | allowlist + proxy + sink; egress log into the agent home)
-  ├─ privilege_args (--user 0; hardened: no-new-privileges + cap-drop all + ENTRYPOINT_CAPS; sudo: AGENTDEV_SUDO=1)
+  ├─ privilege_args (--user 0; hardened: no-new-privileges + cap-drop all + ENTRYPOINT_CAPS; sudo: BOTBRIG_SUDO=1)
   ├─ assemble podman argv (net, userns, privileges, usb, devices, workspace, home, ssh, volumes, prompt, model, HOST_* env, -w /<mount>)
   │     --dry-run prints the settled plan + full podman command and EXITS here (no side effects)
   ├─ hostrun.py snapshot of the writable roots
@@ -152,7 +152,7 @@ agentdev [--dry-run] [-c <config>] [--prompt <file>] [-- command...]
 An **ephemeral** run (no `agent_folder`) mounts no home, so the container's own `.claude` is created
 and discarded with `--rm` — the clean room. A **persistent** run mounts `agent_folder`; `history`/
 `memory` overlay host folders at the agent's known subpaths. Nothing is seeded: a fresh home starts
-empty (agentdev pre-creates the empty, host-owned home dirs/files so podman has mount points).
+empty (botbrig pre-creates the empty, host-owned home dirs/files so podman has mount points).
 
 ---
 
@@ -223,10 +223,10 @@ address back to itself (`local default dev lo`), answers all DNS with NXDOMAIN, 
 flow except the one to the proxy. `HTTP(S)_PROXY` points the agent at the proxy, whose address is in
 the agent's mounted `/etc/hosts`, so a client ignoring the proxy is refused at once and logged.
 Before the sink, podman's network DNS forwarded any name to the host's resolver; see
-`docs/network-monitoring.md`). `network.log` writes `<agent_folder>/agentdev-egress.log`, shared by
+`docs/network-monitoring.md`). `network.log` writes `<agent_folder>/botbrig-egress.log`, shared by
 the proxy and the sink (ephemeral if no `agent_folder`);
 `network.mitm` adds per-URL filtering with a per-run CA. Because model routing lives in `.env`,
-agentdev does not derive the model endpoint — under `allowlist` you add the model host to
+botbrig does not derive the model endpoint — under `allowlist` you add the model host to
 `network.allow`. The sidecars and networks are removed by the EXIT trap. Allowlist names must be fully
 qualified: the sidecar's bridge-network DNS search list is `dns.podman`, not the host's `search`
 domain, so LAN short names (`dgx1`) do not resolve. This is deliberate. Inheriting the host search
@@ -237,9 +237,9 @@ domain would silently widen what a short allowlist entry can reach.
 ## 7. Single-instance guard (persistent home)
 
 A mounted `agent_folder` is a shared folder a run mutates live, so at most one run may hold it at a
-time. The guard is layered: a `flock` on `<agent_folder>/.agentdev.lock-file` (serializes launchers;
+time. The guard is layered: a `flock` on `<agent_folder>/.botbrig.lock-file` (serializes launchers;
 the fd is closed in the podman child so a detached container cannot pin it), a live-container
-assertion (`podman ps --filter label=agentdev.home=<path>`, catching an orphan whose launcher died),
+assertion (`podman ps --filter label=botbrig.home=<path>`, catching an orphan whose launcher died),
 and a fixed `--name` per folder (the runtime itself refuses a second `run`). Ephemeral runs need no
 guard — each gets its own throwaway home.
 

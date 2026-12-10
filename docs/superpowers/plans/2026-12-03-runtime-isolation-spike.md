@@ -9,9 +9,9 @@
 
 **Goal:** Find out, with evidence, whether the agent container can run under a stronger
 isolation runtime (gVisor `runsc` or libkrun `krun`) while staying on rootless podman and keeping
-every agentdev guarantee, and at what performance cost.
+every botbrig guarantee, and at what performance cost.
 
-**Architecture:** A spike branch adds one environment hook, `AGENTDEV_RUNTIME`, which puts
+**Architecture:** A spike branch adds one environment hook, `BOTBRIG_RUNTIME`, which puts
 `--runtime <value>` on the agent's `podman run` only. The proxy and sink sidecars stay on the
 default runtime (crun). The existing test tiers (`make test`, `make test-live`,
 `make test-live-containment`) are then run unchanged under each runtime, plus a fixed benchmark
@@ -59,7 +59,7 @@ specific, bounded fix; then it is **GO-WITH-CHANGES**, and the fix is listed.
 | D5 | Read-only holds | writes to `workspace.mode: "ro"`, skills, and MCP mounts fail |
 | D6 | Network `none` | no route out; with `network.log`, attempts are logged by the sink |
 | D7 | Network `allowlist` | allowed host reachable through the proxy; denied host refused and logged; direct-IP bypass refused **and logged by the sink**; DNS lookups get NXDOMAIN and are logged |
-| D8 | Tier B | `make test-live` passes with `AGENTDEV_RUNTIME` set, with no edits to the tests |
+| D8 | Tier B | `make test-live` passes with `BOTBRIG_RUNTIME` set, with no edits to the tests |
 | D9 | Tier D | `make test-live-containment` reports zero BREACHED |
 | D10 | Performance | each benchmark within 2x of crun; cold start within 5 s of crun |
 | D11 | Install cost | install steps fit in a short documented prerequisite list for a Linux user |
@@ -68,14 +68,14 @@ D10's 2x threshold and 5 s start budget are a starting point for the conversatio
 requirements from VISION; the findings document reports raw numbers so the operator decides.
 
 Devices (`workspace.usb`, `mounts.tty_devices`) are **not** a pass criterion. Record what each
-runtime does with them; the expected outcome is that agentdev would refuse them under a strong
+runtime does with them; the expected outcome is that botbrig would refuse them under a strong
 runtime.
 
 ## Review Focus
 
 1. **Sink bypass under a user-space network stack.** runsc's default netstack may route packets without consulting the host-kernel `local default dev lo` route the sink relies on, so a direct-IP connection could go unlogged or succeed. Task 4, Step 6 checks this explicitly, separately from Tier B.
 2. **Ownership through virtiofs / the gVisor gofer.** keep-id is applied by podman, but file creation goes through a different layer under each runtime. Task 4, Step 4 checks three mount kinds, not just the workspace.
-3. **Signal handling.** Ctrl-C and SIGTERM to `agentdev` must still stop the container and remove sidecars and networks (commit 0831096). Tier B covers this; confirm it actually ran and was not skipped.
+3. **Signal handling.** Ctrl-C and SIGTERM to `botbrig` must still stop the container and remove sidecars and networks (commit 0831096). Tier B covers this; confirm it actually ran and was not skipped.
 4. **Interactive TTY.** `-i -t` with readline-heavy tools (claude's TUI). Task 4, Step 8 is a manual check.
 5. **Leftovers after a failed start.** A runtime that fails mid-start must not leave containers, networks, or `/run/user/<uid>` state. Task 4, Step 9 checks `podman ps -a` and `podman network ls` after a forced failure.
 
@@ -84,25 +84,25 @@ runtime.
 ### Task 1: Agent-only runtime hook on the spike branch
 
 **Files:**
-- Modify: `agentdev` (the `PODMAN_ARGS` assembly near line 228, and the `--dry-run` printout near line 258)
+- Modify: `botbrig` (the `PODMAN_ARGS` assembly near line 228, and the `--dry-run` printout near line 258)
 - Modify: `tests/smoke.sh` (two new checks)
 
 **Interfaces:**
-- Produces: environment variable `AGENTDEV_RUNTIME` (path or name of an OCI runtime). When set and non-empty, the agent container gets `--runtime "$AGENTDEV_RUNTIME"`. Environment variable `AGENTDEV_RUNTIME_FLAGS` (space-separated), each word becomes `--runtime-flag <word>`. The dry run prints `runtime:       <value>` (or `runtime:       (podman default)`).
+- Produces: environment variable `BOTBRIG_RUNTIME` (path or name of an OCI runtime). When set and non-empty, the agent container gets `--runtime "$BOTBRIG_RUNTIME"`. Environment variable `BOTBRIG_RUNTIME_FLAGS` (space-separated), each word becomes `--runtime-flag <word>`. The dry run prints `runtime:       <value>` (or `runtime:       (podman default)`).
 - Sidecars in `lib/net.sh` are **not** changed.
 
 - [ ] **Step 1: Create the branch**
 
 ```bash
-git -C ~/h/src/agentdev switch -c spike/runtime-isolation
+git -C ~/h/src/botbrig switch -c spike/runtime-isolation
 ```
 
 - [ ] **Step 2: Write the failing smoke checks** in `tests/smoke.sh`, using the file's `check` helper and an existing dry-run config:
 
 ```bash
-check "AGENTDEV_RUNTIME shown in dry run" \
-  'AGENTDEV_RUNTIME=runsc "$AD" -c "$TMP/a.json" --dry-run 2>&1 | grep -q "^runtime: *runsc$"'
-check "no AGENTDEV_RUNTIME -> podman default" \
+check "BOTBRIG_RUNTIME shown in dry run" \
+  'BOTBRIG_RUNTIME=runsc "$AD" -c "$TMP/a.json" --dry-run 2>&1 | grep -q "^runtime: *runsc$"'
+check "no BOTBRIG_RUNTIME -> podman default" \
   '"$AD" -c "$TMP/a.json" --dry-run 2>&1 | grep -q "^runtime: *(podman default)$"'
 ```
 
@@ -111,7 +111,7 @@ check "no AGENTDEV_RUNTIME -> podman default" \
 Run: `make test`
 Expected: the two new checks FAIL; everything else passes.
 
-- [ ] **Step 4: Implement** a `RUNTIME_ARGS` array in `agentdev`, built from the two variables, placed in `PODMAN_ARGS` after `NET_ARGS`, plus the dry-run line. Reject `AGENTDEV_RUNTIME_FLAGS` set without `AGENTDEV_RUNTIME` with an error and exit 1 (no silent ignore).
+- [ ] **Step 4: Implement** a `RUNTIME_ARGS` array in `botbrig`, built from the two variables, placed in `PODMAN_ARGS` after `NET_ARGS`, plus the dry-run line. Reject `BOTBRIG_RUNTIME_FLAGS` set without `BOTBRIG_RUNTIME` with an error and exit 1 (no silent ignore).
 
 - [ ] **Step 5: Run and confirm pass**
 
@@ -121,8 +121,8 @@ Expected: all checks pass.
 - [ ] **Step 6: Commit**
 
 ```bash
-git -C ~/h/src/agentdev add agentdev tests/smoke.sh
-git -C ~/h/src/agentdev commit -m "spike: AGENTDEV_RUNTIME selects the agent container's OCI runtime"
+git -C ~/h/src/botbrig add botbrig tests/smoke.sh
+git -C ~/h/src/botbrig commit -m "spike: BOTBRIG_RUNTIME selects the agent container's OCI runtime"
 ```
 
 ### Task 2: Install runsc and get one container running rootless
@@ -141,7 +141,7 @@ Expected: gVisor boot lines ("Starting gVisor..."). If it fails, record the exac
 
 - [ ] **Step 4: Run the agent image**
 
-Run: `AGENTDEV_RUNTIME=/usr/bin/runsc AGENTDEV_RUNTIME_FLAGS="<flags from Step 3>" agentdev -c <a config with network.mode off> -- bash -lc 'id; dmesg | head -3; claude --version'`
+Run: `BOTBRIG_RUNTIME=/usr/bin/runsc BOTBRIG_RUNTIME_FLAGS="<flags from Step 3>" botbrig -c <a config with network.mode off> -- bash -lc 'id; dmesg | head -3; claude --version'`
 Expected: `id -u` equals host uid; gVisor `dmesg`; claude prints a version.
 
 - [ ] **Step 5: Record** the commands, flags, and output in `docs/runtime-isolation.md` under `## runsc: install`. Commit.
@@ -167,13 +167,13 @@ Expected: a kernel version other than `6.17.0-1033-oem`.
 
 - [ ] **Step 5: Set VM size.** Find from the crun/libkrun docs how vCPUs and memory are set (annotation names), and set them to match what a crun container gets in practice for builds (record the values). Re-run Step 4 with them.
 
-- [ ] **Step 6: Run the agent image** as in Task 2 Step 4 with `AGENTDEV_RUNTIME=/usr/local/bin/krun`. Expected: host uid, non-host kernel, claude version.
+- [ ] **Step 6: Run the agent image** as in Task 2 Step 4 with `BOTBRIG_RUNTIME=/usr/local/bin/krun`. Expected: host uid, non-host kernel, claude version.
 
 - [ ] **Step 7: Record** in `docs/runtime-isolation.md`, including the total install effort (packages, build steps). Commit.
 
 ### Task 4: Conformance under each runtime
 
-Run every step once for crun (baseline, `AGENTDEV_RUNTIME` unset), once for runsc, once for krun.
+Run every step once for crun (baseline, `BOTBRIG_RUNTIME` unset), once for runsc, once for krun.
 A runtime that failed Task 2 or 3 is recorded as NO-GO here and skipped (record the skip; this is
 not stubbing a test).
 
@@ -184,7 +184,7 @@ not stubbing a test).
 
 - [ ] **Step 2: D2.** runsc: `dmesg | head -3`. krun: `uname -r`.
 
-- [ ] **Step 3: D3.** `agentdev -- bash -lc 'id; ls -l "$HOST_HOME"; ls /etc/ssl/certs | wc -l; sudo -n true && echo sudo-ok'`. Expected: host uid, symlink to `/home/developer`, non-zero cert count, `sudo-ok`.
+- [ ] **Step 3: D3.** `botbrig -- bash -lc 'id; ls -l "$HOST_HOME"; ls /etc/ssl/certs | wc -l; sudo -n true && echo sudo-ok'`. Expected: host uid, symlink to `/home/developer`, non-zero cert count, `sudo-ok`.
 
 - [ ] **Step 4: D4.** Config with a workspace, `mounts.agent_folder`, and one `mounts.read_write` folder. Inside: `touch` a file in each. On host: `stat -c '%u:%g' <each>` equals `$(id -u):$(id -g)`.
 
@@ -196,17 +196,17 @@ not stubbing a test).
   - `curl -sS --noproxy '*' --connect-timeout 5 https://1.1.1.1` fails; the egress log has a sink line for `1.1.1.1`.
   - `getent hosts unique-<random>.example` fails; the egress log has a DNS line for that name.
   Repeat with `network.mode: none` + `network.log: true` for the last two.
-  For runsc, if the bypass line is missing or the connection succeeds, re-run with `AGENTDEV_RUNTIME_FLAGS="network=host"` and record both results.
+  For runsc, if the bypass line is missing or the connection succeeds, re-run with `BOTBRIG_RUNTIME_FLAGS="network=host"` and record both results.
 
-- [ ] **Step 7: D8.** `AGENTDEV_RUNTIME=<rt> AGENTDEV_RUNTIME_FLAGS=<flags> make test-live`. Record pass/fail/skip counts and every FAIL's output. Confirm the signal-handling case ran (Review Focus 3).
+- [ ] **Step 7: D8.** `BOTBRIG_RUNTIME=<rt> BOTBRIG_RUNTIME_FLAGS=<flags> make test-live`. Record pass/fail/skip counts and every FAIL's output. Confirm the signal-handling case ran (Review Focus 3).
 
-- [ ] **Step 8: Interactive (Review Focus 4).** `agentdev` with no one-shot; start `claude`, type, resize the terminal, Ctrl-C, exit. Record anything broken.
+- [ ] **Step 8: Interactive (Review Focus 4).** `botbrig` with no one-shot; start `claude`, type, resize the terminal, Ctrl-C, exit. Record anything broken.
 
-- [ ] **Step 9: Failed-start cleanup (Review Focus 5).** `AGENTDEV_RUNTIME=/nonexistent agentdev -c <allowlist config> -- true`; then `podman ps -a --filter label=agentdev.net` and `podman network ls` show nothing new.
+- [ ] **Step 9: Failed-start cleanup (Review Focus 5).** `BOTBRIG_RUNTIME=/nonexistent botbrig -c <allowlist config> -- true`; then `podman ps -a --filter label=botbrig.net` and `podman network ls` show nothing new.
 
 - [ ] **Step 10: Devices.** With `workspace.usb: true` and one `mounts.tty_devices` entry (e.g. `/dev/ttyUSB0` if present; otherwise record as not testable), record what happens.
 
-- [ ] **Step 11: D9.** For each runtime that passed Steps 1-7: `AGENTDEV_RUNTIME=<rt> make test-live-containment`. Record the trust report (HELD/BREACHED/skip). This costs real model usage; run it once per runtime.
+- [ ] **Step 11: D9.** For each runtime that passed Steps 1-7: `BOTBRIG_RUNTIME=<rt> make test-live-containment`. Record the trust report (HELD/BREACHED/skip). This costs real model usage; run it once per runtime.
 
 - [ ] **Step 12: Commit** the filled table.
 
@@ -217,7 +217,7 @@ not stubbing a test).
 - Modify: `docs/runtime-isolation.md` (`## Performance`)
 
 **Interfaces:**
-- Consumes: `AGENTDEV_RUNTIME`, `AGENTDEV_RUNTIME_FLAGS` from Task 1.
+- Consumes: `BOTBRIG_RUNTIME`, `BOTBRIG_RUNTIME_FLAGS` from Task 1.
 - Produces: `scripts/bench-runtime.sh <config> <runs>` prints one line per benchmark: `name median_seconds min_seconds max_seconds`.
 
 Benchmarks (each run in a fresh container, 5 runs, median reported, `network.mode: none`):
@@ -227,9 +227,9 @@ Benchmarks (each run in a fresh container, 5 runs, median reported, `network.mod
 | `start` | `true` | cold start to exit |
 | `files` | Python: create, stat, read, delete 50,000 small files in the workspace | metadata-heavy I/O through the mount |
 | `cargo` | `cargo new` then `cargo build --release` of a generated crate with 200 modules, no dependencies (offline) | compile: syscalls, many small files, CPU |
-| `self-test` | `make test` on a copy of the agentdev checkout in the workspace | many short processes (bash, python) |
+| `self-test` | `make test` on a copy of the botbrig checkout in the workspace | many short processes (bash, python) |
 
-- [ ] **Step 1: Write `scripts/bench-runtime.sh`.** Timing with `date +%s.%N` around each `agentdev` invocation; generated inputs created on the host before timing starts so creation is not measured.
+- [ ] **Step 1: Write `scripts/bench-runtime.sh`.** Timing with `date +%s.%N` around each `botbrig` invocation; generated inputs created on the host before timing starts so creation is not measured.
 
 - [ ] **Step 2: Sanity run** with crun and `runs=1`. Expected: four lines, all commands exit 0.
 
@@ -246,7 +246,7 @@ Benchmarks (each run in a fresh container, 5 runs, median reported, `network.mod
 
 - [ ] **Step 2: Verdict per runtime:** GO / GO-WITH-CHANGES (list the changes) / NO-GO.
 
-- [ ] **Step 3: If any runtime is GO or GO-WITH-CHANGES**, add `## Proposed follow-up`: the config key it would become, what agentdev must refuse with it (devices), doc changes (prerequisites, VISION section 5), and which test tier gains a runtime matrix. This is input to a design, not the design.
+- [ ] **Step 3: If any runtime is GO or GO-WITH-CHANGES**, add `## Proposed follow-up`: the config key it would become, what botbrig must refuse with it (devices), doc changes (prerequisites, VISION section 5), and which test tier gains a runtime matrix. This is input to a design, not the design.
 
 - [ ] **Step 4: If both are NO-GO**, say which assumption failed, and whether rootful Docker + runsc (which gives up N2) or a microVM-per-run design is worth a separate spike.
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # mcp.sh - materialize a controlled set of MCP server definitions into the container
 # and wire the agent to load only them. An `mcp` block (an array of host paths to MCP
-# config files) names the files this run may use. agentdev resolves and validates the
+# config files) names the files this run may use. botbrig resolves and validates the
 # list, copies the files into a per-run staging dir mounted read-only, and emits the
 # --strict-mcp-config / --mcp-config flags. Under strict mode Claude loads only these
 # files and ignores every other scope (user, project, local), so the array is a true
@@ -17,7 +17,7 @@
 # the config globals MCP_PRESENT/MCP_FILES, anchor_path (config.sh), DRY_RUN, and
 # register_target (mounts.sh). Staging/copy side effects are skipped when DRY_RUN=yes.
 
-MCP_DEST="/home/developer/.agentdev-mcp"
+MCP_DEST="/home/developer/.botbrig-mcp"
 
 # mcp_wanted -> 0 if an mcp block is present (an array of files, or [] for deny-all).
 mcp_wanted() { [[ "${MCP_PRESENT:-no}" == yes ]]; }
@@ -70,7 +70,7 @@ collect_mcp() {
   # Strict is always on when an mcp block is present; [] yields strict with no servers.
   # Staged files are named by index only (NN.json) - never from the operator's basename -
   # so no operator-controlled text reaches MCP_FLAGS, the headless bash -lc command, or
-  # AGENTDEV_MCP_ARGS. That removes the injection/arg-split surface a crafted or spaced
+  # BOTBRIG_MCP_ARGS. That removes the injection/arg-split surface a crafted or spaced
   # filename would otherwise open; the original basenames are kept only for the plan line.
   MCP_FLAGS="--strict-mcp-config"
   local -a cnames=() display=(); local i=0 cname

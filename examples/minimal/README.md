@@ -5,8 +5,8 @@ shell. No `agent_folder` is mounted, so the home is ephemeral and discarded on e
 
 ```bash
 cd examples/minimal
-agentdev --dry-run     # inspect the plan
-agentdev               # a shell; run `claude` inside
+botbrig --dry-run     # inspect the plan
+botbrig               # a shell; run `claude` inside
 ```
 
 Put credentials in a `.env` (or `.envrc`) in this folder, e.g. `ANTHROPIC_API_KEY=sk-ant-...`; the

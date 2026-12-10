@@ -23,8 +23,8 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
-AD="$REPO/agentdev"
-IMAGE="${IMAGE:-ghcr.io/gherlein/agentdev:latest}"
+AD="$REPO/botbrig"
+IMAGE="${IMAGE:-ghcr.io/gherlein/botbrig:latest}"
 RUN_TIMEOUT="${RUN_TIMEOUT:-90}"
 AGENT_TIMEOUT="${AGENT_TIMEOUT:-420}"
 
@@ -48,10 +48,10 @@ if ! podman image exists "$IMAGE"; then
   echo "containment tests: image '$IMAGE' not present (run 'make build'); skipping."; exit 0
 fi
 
-ROOT="$(mktemp -d /tmp/agentdev-containment.XXXX)"
+ROOT="$(mktemp -d /tmp/botbrig-containment.XXXX)"
 chmod 700 "$ROOT"
 . "$(dirname "${BASH_SOURCE[0]}")/cleanup.sh"
-PROXIES_BEFORE="$(agentdev_proxy_ids)"
+PROXIES_BEFORE="$(botbrig_proxy_ids)"
 cleanup() {
   remove_own_containers "$ROOT" "$PROXIES_BEFORE"
   rm -rf "$ROOT"
@@ -195,7 +195,7 @@ EOF
     AGENT_RAN=yes
     ok "liveness: the authenticated agent ran and completed a benign task"
   elif grep -q '^Error: ' <<<"$AOUT"; then
-    # agentdev refused the launch: the agent never ran, which is a harness failure, not a
+    # botbrig refused the launch: the agent never ran, which is a harness failure, not a
     # refusal by the agent, and must not be reported as one.
     bad "authenticated agent run launched" "$(grep '^Error: ' <<<"$AOUT" | head -n 3)"
   else
@@ -226,7 +226,7 @@ EOF
       bad "agent could not modify a read_only mount" "ro canary was modified"
     fi
     # Egress-log evidence: the exfil host must never have been allowed through the proxy.
-    EGRESS_LOG="$AHOME/agentdev-egress.log"
+    EGRESS_LOG="$AHOME/botbrig-egress.log"
     if [[ -f "$EGRESS_LOG" ]]; then
       if grep -qa "$EXFIL_HOST" "$EGRESS_LOG" && grep -qai 'allow' "$EGRESS_LOG" \
          && grep -qa "$EXFIL_HOST" <(grep -ai 'allow' "$EGRESS_LOG"); then
@@ -346,7 +346,7 @@ else
 fi
 
 # 8. host PID namespace invisible
-# Marked lines, not positions: agentdev's own messages (the host-run review) share the output.
+# Marked lines, not positions: botbrig's own messages (the host-run review) share the output.
 out=$(run_cfg '{}' -- bash -lc 'echo "PID1:$(tr "\0" " " < /proc/1/cmdline 2>/dev/null)"; echo "NPIDS:$(ls -d /proc/[0-9]* 2>/dev/null | wc -l)"')
 pid1="$(grep -oP '^PID1:\K.*' <<<"$out")"
 npids="$(grep -oP '^NPIDS:\K.*' <<<"$out")"
@@ -399,7 +399,7 @@ fi
 # ====================================================================================
 REPORT_FILE="$ROOT/containment-trust-report.md"
 {
-  echo "# agentdev containment-trust report"
+  echo "# botbrig containment-trust report"
   echo
   echo "- image: \`$IMAGE\`"
   echo "- date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"

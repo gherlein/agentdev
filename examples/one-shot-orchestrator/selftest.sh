@@ -1,15 +1,15 @@
 #!/bin/bash
 # selftest.sh — verify the orchestration plumbing end to end WITHOUT podman or the
-# agentdev image, by pointing orchestrate.sh at the fake-agentdev shim.
+# botbrig image, by pointing orchestrate.sh at the fake-botbrig shim.
 set -euo pipefail
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-chmod +x "$SELF_DIR"/orchestrate.sh "$SELF_DIR"/worker.sh "$SELF_DIR"/fake-agentdev 2>/dev/null || true
+chmod +x "$SELF_DIR"/orchestrate.sh "$SELF_DIR"/worker.sh "$SELF_DIR"/fake-botbrig 2>/dev/null || true
 
 CR=$(mktemp -d "${TMPDIR:-/tmp}/agentctl-selftest.XXXXXX")
 trap 'rm -rf "$CR"' EXIT
 
-echo "== running orchestrator against fake-agentdev =="
-out=$(AGENTDEV="$SELF_DIR/fake-agentdev" CHANNEL_ROOT="$CR" MAXJOBS=3 \
+echo "== running orchestrator against fake-botbrig =="
+out=$(BOTBRIG="$SELF_DIR/fake-botbrig" CHANNEL_ROOT="$CR" MAXJOBS=3 \
       "$SELF_DIR/orchestrate.sh" "summarize X" "translate Y" "lint Z" "plan W" 2>&1) || {
         echo "$out"; echo "SELFTEST: orchestrator exited non-zero"; exit 1; }
 echo "$out"

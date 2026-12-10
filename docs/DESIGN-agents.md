@@ -4,11 +4,11 @@ Date: 2026-11-05. Status: proposed.
 
 ## Why
 
-agentdev-lab's factory is moving to pi as its default agent, with codex and Claude Code as
+botbrig-lab's factory is moving to pi as its default agent, with codex and Claude Code as
 the first alternates and omp as the backup. Today only Claude is fully wired (`lib/agents.sh`):
 pi and omp are "best-effort", codex is absent, `one-shot.model` reaches Claude only, and skills
 mount only at `~/.claude/skills`. A factory role must be able to name any of the four agents,
-its model, its skills and its history/memory location, and have agentdev honor each one or
+its model, its skills and its history/memory location, and have botbrig honor each one or
 refuse the config.
 
 ## Goals

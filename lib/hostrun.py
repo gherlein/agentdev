@@ -3,7 +3,7 @@
 
 A writable workspace is a way out of the container that needs no exploit: the agent edits
 a file the operator later runs on the host (a Makefile target, a package.json script, a CI
-workflow, an editor task, a git hook manager's script, any executable). agentdev snapshots
+workflow, an editor task, a git hook manager's script, any executable). botbrig snapshots
 those files in every writable mount before the container starts and, after it exits,
 prints what was added, removed, modified, or newly made executable, so the operator reviews
 them before running make, npm, git or direnv on the host.
@@ -130,9 +130,9 @@ def diff(before, after):
 
 def format_report(changes):
     if not changes:
-        return "agentdev host-run review: no build, hook, CI, editor or executable files changed.\n"
+        return "botbrig host-run review: no build, hook, CI, editor or executable files changed.\n"
     lines = [
-        "agentdev host-run review: these files run on the host when you build, commit or open",
+        "botbrig host-run review: these files run on the host when you build, commit or open",
         "the folder, and this run changed them. Review them before running make, npm, git or",
         "direnv on the host:",
     ]

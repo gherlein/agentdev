@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/live-agent.sh - Tier C of the testing plan: the one suite that drives a REAL
-# agent (claude) making REAL model calls, to prove agentdev's persistence end to end:
+# agent (claude) making REAL model calls, to prove botbrig's persistence end to end:
 #
 #   1. mount a throwaway agent_folder as the agent's home,
 #   2. run a one-shot agent that writes a secret into that home,
@@ -10,7 +10,7 @@
 #      succeed by reading the secret the first run persisted.
 #
 # This costs real model usage. Auth prefers the operator's own subscription via
-# "host_login": true, so agentdev stages a per-run copy of the host claude login and this
+# "host_login": true, so botbrig stages a per-run copy of the host claude login and this
 # suite doubles as the end-to-end proof of that feature. Only the credentials file crosses
 # (never the operator's projects/ or history), so the persistence assertions below stay
 # honest. With no host login, it falls back to ANTHROPIC_API_KEY written into a .env in the
@@ -21,8 +21,8 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
-AD="$REPO/agentdev"
-IMAGE="${IMAGE:-ghcr.io/gherlein/agentdev:latest}"
+AD="$REPO/botbrig"
+IMAGE="${IMAGE:-ghcr.io/gherlein/botbrig:latest}"
 RUN_TIMEOUT="${RUN_TIMEOUT:-360}"
 SECRET="CRIMSON-OTTER-7"
 
@@ -36,7 +36,7 @@ if ! podman image exists "$IMAGE"; then
   echo "live-agent tests: image '$IMAGE' not present (run 'make build'); skipping."; exit 0
 fi
 # Credentials: prefer the operator's host login (staged by host_login), else an API key.
-# Resolved the way agentdev and claude resolve it.
+# Resolved the way botbrig and claude resolve it.
 HAVE_OAUTH=no; [[ -f "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" ]] && HAVE_OAUTH=yes
 HAVE_KEY=no;   [[ -n "${ANTHROPIC_API_KEY:-}" ]] && HAVE_KEY=yes
 if [[ "$HAVE_OAUTH" == no && "$HAVE_KEY" == no ]]; then
@@ -44,10 +44,10 @@ if [[ "$HAVE_OAUTH" == no && "$HAVE_KEY" == no ]]; then
   exit 0
 fi
 
-ROOT="$(mktemp -d /tmp/agentdev-live-agent.XXXX)"
+ROOT="$(mktemp -d /tmp/botbrig-live-agent.XXXX)"
 chmod 700 "$ROOT"
 . "$(dirname "${BASH_SOURCE[0]}")/cleanup.sh"
-PROXIES_BEFORE="$(agentdev_proxy_ids)"
+PROXIES_BEFORE="$(botbrig_proxy_ids)"
 cleanup() {
   remove_own_containers "$ROOT" "$PROXIES_BEFORE"
   rm -rf "$ROOT"
@@ -62,12 +62,12 @@ WS="$ROOT/agentws"; mkdir -p "$WS"               # mounts at /agentws
 # The API key is the fallback only; with a host login, host_login authenticates the run.
 [[ "$HAVE_OAUTH" == no && "$HAVE_KEY" == yes ]] && printf 'ANTHROPIC_API_KEY=%s\n' "$ANTHROPIC_API_KEY" > "$WS/.env"
 AHOME="$ROOT/home"                               # the persistent agent home
-CFG="$ROOT/agentdev-config.json"
+CFG="$ROOT/botbrig-config.json"
 HOST_LOGIN=false; [[ "$HAVE_OAUTH" == yes ]] && HOST_LOGIN=true
 
-MEM_DIR_IN="/home/developer/.claude/agentdev-memory"
+MEM_DIR_IN="/home/developer/.claude/botbrig-memory"
 MEM_FILE_IN="$MEM_DIR_IN/secret.txt"
-MEM_FILE_HOST="$AHOME/.claude/agentdev-memory/secret.txt"
+MEM_FILE_HOST="$AHOME/.claude/botbrig-memory/secret.txt"
 
 cat > "$CFG" <<EOF
 {
@@ -90,7 +90,7 @@ echo "   auth: $([[ "$HAVE_OAUTH" == yes ]] && echo 'host_login (per-run copy of
 
 # Seed the home with a no-op run (creates an empty .claude), then pre-create the dir.
 ( timeout 60 "$AD" -c "$CFG" -- true ) >/dev/null 2>&1
-mkdir -p "$AHOME/.claude/agentdev-memory"
+mkdir -p "$AHOME/.claude/botbrig-memory"
 
 echo "run 1: agent writes a secret into its home, leaving a transcript:"
 out1=$(agent_run "Write exactly the text ${SECRET} to the file ${MEM_FILE_IN}, with no extra characters. Then stop.")

@@ -1,8 +1,8 @@
-# Skills profiles for agentdev — design
+# Skills profiles for botbrig — design
 
 Date: 2026-10-27 · Status: **proposed** (not yet implemented)
 
-This design adds a `skills` block to the agentdev config so a launch can pull a named
+This design adds a `skills` block to the botbrig config so a launch can pull a named
 **bundle of skills** from one shared, agent-neutral store into the agent's
 `.claude/skills` — read-only, assembled fresh from the config each run. It builds on the
 [Skill Embedding Standard](https://github.com/gherlein/skill-embedding-standard)
@@ -10,20 +10,20 @@ This design adds a `skills` block to the agentdev config so a launch can pull a 
 
 ## Intent and why
 
-Skills are the man pages agents read. Today, getting a curated set of them into an agentdev
+Skills are the man pages agents read. Today, getting a curated set of them into an botbrig
 run means hand-placing directories into the mounted home, or running `sm sync --copy` against
 it by hand. We want to declare, in the config that already defines the whole launch, *which*
 skills this run should have — by naming a reusable **profile** or listing skills inline — and
-have agentdev materialize exactly that set, immutably, with the config as the source of truth.
+have botbrig materialize exactly that set, immutably, with the config as the source of truth.
 
 ## Goals
 
-- A `skills` block in the agentdev config selects skills by **named profile** and/or an
+- A `skills` block in the botbrig config selects skills by **named profile** and/or an
   **inline list**, resolved against one shared store.
 - The **config is the source of truth**: the skill set is computed and materialized on every
   launch; nothing is persisted into or drifts within a reused home.
 - Skills are **immutable** inside the container — the agent cannot modify them mid-run.
-- **agentdev does the work** itself (resolve + assemble + mount); no runtime dependency on
+- **botbrig does the work** itself (resolve + assemble + mount); no runtime dependency on
   `sm` or any other tool.
 - One shared place for all skills (the store); profiles are named subsets of it.
 - Works identically for a persistent `agent_folder` and an ephemeral (clean-room) home.
@@ -34,13 +34,13 @@ have agentdev materialize exactly that set, immutably, with the config as the so
   and for us (see the standard's §7).
 - Not a writable "scratch skills" area; skills are read-only inputs.
 - Not a change to how the store itself is populated — that is a producer's job (a `git`
-  checkout, a package, a tool's `install-skill`). agentdev is a **consumer** of the store.
+  checkout, a package, a tool's `install-skill`). botbrig is a **consumer** of the store.
 
 ## The shared store
 
 Per the Skills Directory Specification, the store is `$XDG_DATA_HOME/skills/` (default
 `~/.local/share/skills/`). It is **flat**: each immediate subdirectory is exactly one skill,
-its directory name is the skill's identity, and there is no index or manifest. agentdev reads
+its directory name is the skill's identity, and there is no index or manifest. botbrig reads
 it as a conforming consumer: it enumerates immediate subdirectories, treats each conforming
 one as a skill, and reports (does not silently accept) non-conforming entries.
 
@@ -62,7 +62,7 @@ Because the store must stay flat and manifest-free, **profiles are defined outsi
 - Omitting the whole block means no managed skills (and no store dependency) — nothing changes
   from today.
 - Each name must resolve to a conforming skill in the store; an unresolved name is a
-  **fail-closed error** with a clear message (consistent with agentdev's strict schema), never
+  **fail-closed error** with a clear message (consistent with botbrig's strict schema), never
   a silent drop — a requested skill that silently vanishes is worse than a refused launch.
 
 ## How it materializes: one read-only mount
@@ -108,16 +108,16 @@ not mounted there — the exact trap documented in
 (text + scripts); copying a couple dozen into a temp dir is negligible, and it yields one
 self-contained directory to mount read-only.
 
-When copying, agentdev follows the standard's guidance: a symbolic link inside a skill that is
+When copying, botbrig follows the standard's guidance: a symbolic link inside a skill that is
 absolute or escapes the skill directory is **omitted and reported**, so a skill cannot smuggle
 host paths into the container.
 
 ## Profiles: where they are defined
 
 A profile is a named subset of the store, defined **outside** it so the store stays flat and
-spec-pure. Simplest form: one file per profile under `~/.config/agentdev/profiles/<name>`,
+spec-pure. Simplest form: one file per profile under `~/.config/botbrig/profiles/<name>`,
 each line a skill name (blank lines and `#` comments ignored). The config's
-`"skills": { "profile": "<name>" }` names it; agentdev reads the file and resolves each name
+`"skills": { "profile": "<name>" }` names it; botbrig reads the file and resolves each name
 against the store.
 
 (Open: a single `profiles.json` mapping names→lists is an equivalent alternative; the per-file
@@ -125,16 +125,16 @@ form is the simplest to edit and diff.)
 
 ## Reconciling with the existing mounts
 
-The skills mount is orthogonal to everything agentdev already mounts:
+The skills mount is orthogonal to everything botbrig already mounts:
 
 - **`mounts.agent_folder`** still provides the read-write home (`.claude`, `.claude.json`). The
   skills mount lands on the `.claude/skills` subpath as a nested, read-only bind mount.
 - **Persistent home with hand-placed skills:** mounting over `.claude/skills` would otherwise
-  shadow skills already in the home. agentdev folds copies of those into the staging dir during
+  shadow skills already in the home. botbrig folds copies of those into the staging dir during
   assembly, so one mount presents both sets. On a **name collision**, the hand-placed skill
-  **wins** (agentdev keeps it, skips the profile's, and warns) — a launch never overwrites or
+  **wins** (botbrig keeps it, skips the profile's, and warns) — a launch never overwrites or
   hides a skill you placed by hand.
-- **Ephemeral home (no `agent_folder`):** there is no home skills dir to fold in; agentdev just
+- **Ephemeral home (no `agent_folder`):** there is no home skills dir to fold in; botbrig just
   mounts the staged profile skills. podman creates the `.claude/skills` mountpoint as needed.
 - **`mounts.history` / `mounts.memory`** redirect `.claude/projects/...`; **`read_only` /
   `read_write`** pairs land at their own dests — all different subtrees, no interaction.
@@ -146,7 +146,7 @@ The skills mount is orthogonal to everything agentdev already mounts:
 - `skills.store` (string), `skills.profile` (string), `skills.include` (string list) join the
   strict schema; unknown keys under `skills` are rejected like any other.
 - An unresolved skill name, a missing profile file, or a missing store is a hard error with a
-  migration-style hint — consistent with agentdev's fail-closed posture.
+  migration-style hint — consistent with botbrig's fail-closed posture.
 - A non-conforming directory in the store (no `SKILL.md`, name≠dir) is reported and skipped, per
   the standard's consumer rules.
 
@@ -155,17 +155,17 @@ The skills mount is orthogonal to everything agentdev already mounts:
 - Skills are instructions and scripts the agent may run. Mounting them read-only stops the agent
   from *mutating* them, not from *running* them; what running code can reach is bounded by the
   container (proven by the containment suite).
-- agentdev copies only from the user-owned store and omits escaping/absolute symlinks, so a
+- botbrig copies only from the user-owned store and omits escaping/absolute symlinks, so a
   skill cannot expose host paths outside itself into the container.
 - The staging copy carries no credentials and is removed on exit.
 
 ## Decisions (settled)
 
-- **Profile file format:** one file per profile at `~/.config/agentdev/profiles/<name>`, one skill
+- **Profile file format:** one file per profile at `~/.config/botbrig/profiles/<name>`, one skill
   name per line; blank lines and `#` comments ignored. (Simplest to edit and diff.)
 - **One store.** `skills.store` is a single path (default the XDG store), not a list. Layering across
   multiple stores is out of scope for v1.
-- **Messages:** collisions and non-conforming store entries are reported on `stderr` in agentdev's
+- **Messages:** collisions and non-conforming store entries are reported on `stderr` in botbrig's
   existing `Note:` / `Error:` style.
 - **Default is fold-and-coexist** (a persistent home's hand-placed skills are kept; profile skills are
   added read-only; hand-placed wins on a name collision). A "whole skills set is the profile" opt-in

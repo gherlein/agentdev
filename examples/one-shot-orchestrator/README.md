@@ -1,11 +1,11 @@
 # One-shot orchestrator
 
 A minimal example of an external "master" process that spawns child processes,
-each launching an **agentdev** container to do one task, and collects each
+each launching an **botbrig** container to do one task, and collects each
 agent's result as a file.
 
-> **When to reach for this vs. `agentdev --prompt`.** For a single prompted run,
-> `agentdev --prompt task.md` is the one-liner — agentdev feeds the file to the
+> **When to reach for this vs. `botbrig --prompt`.** For a single prompted run,
+> `botbrig --prompt task.md` is the one-liner — botbrig feeds the file to the
 > agent headless (see the root README). This example exists for the step beyond
 > that: fanning out *many* tasks in parallel, each with its own container and its
 > own generated config, and publishing each result **atomically** via a small
@@ -17,7 +17,7 @@ agent's result as a file.
 
 ```
 master (orchestrate.sh)
-  ├─ child 1: agentdev -c <ch>/w1/agentdev-config.json -- bash /external/w1/bin/worker.sh
+  ├─ child 1: botbrig -c <ch>/w1/botbrig-config.json -- bash /external/w1/bin/worker.sh
   │             └─ podman run --rm (FOREGROUND) ── container ── claude -p "<task>"
   │                  ▲ bind mount ▼
   │             host: <ch>/w1/{in,out}  ⇆  container: /external/w1/{in,out}
@@ -27,7 +27,7 @@ master (orchestrate.sh)
 
 Two signals, and one is free:
 
-- **"I'm done"** — the child process exiting. `agentdev` runs `podman run --rm`
+- **"I'm done"** — the child process exiting. `botbrig` runs `podman run --rm`
   in the **foreground**, so the launcher (our child) lives exactly as long as the
   container. `wait $pid` is the completion signal; no extra channel needed.
 - **"Here is the data"** — a file. The agent writes `out/result.txt` with an
@@ -45,19 +45,19 @@ read-write, so results survive the container's `--rm` teardown.
 |---|---|
 | `orchestrate.sh` | The master: fan out tasks, throttle to `MAXJOBS`, collect results |
 | `worker.sh` | Runs **inside** the container: read task, run `claude -p`, publish result atomically |
-| `fake-agentdev` | A shim used only by the selftest — no podman/image needed |
+| `fake-botbrig` | A shim used only by the selftest — no podman/image needed |
 | `selftest.sh` | Proves the plumbing end to end with the shim |
 | `tasks.example` | Sample task list (one task per line) |
 
 ## Try it now (no image, no tokens)
 
 ```bash
-./selftest.sh      # runs orchestrate.sh against fake-agentdev; expects SELFTEST: PASS
+./selftest.sh      # runs orchestrate.sh against fake-botbrig; expects SELFTEST: PASS
 ```
 
 ## Run it for real
 
-Prerequisites: the agentdev image built (`make build`), `agentdev` on `PATH`,
+Prerequisites: the botbrig image built (`make build`), `botbrig` on `PATH`,
 and an API key exported (headless `claude -p` can't do an interactive login):
 
 ```bash
@@ -68,7 +68,7 @@ export ANTHROPIC_API_KEY=sk-ant-...
 ```
 
 Results land in `<channel-root>/w<N>/out/result.txt` (the channel root is printed
-at startup). `agentdev.log` and `stderr.log` sit beside each result for failures.
+at startup). `botbrig.log` and `stderr.log` sit beside each result for failures.
 
 > **Autonomous (file-editing) tasks need a permission grant.** The sample tasks
 > only *read*, so `worker.sh` calls plain `claude -p`. For a task like "implement
@@ -86,7 +86,7 @@ at startup). `agentdev.log` and `stderr.log` sit beside each result for failures
 | `MAXJOBS` | `4` | Max concurrent containers |
 | `WORKSPACE` | fresh temp dir | Host dir mounted as the agent's workspace. Point it at a repo if the task needs code (note: it is mounted **read-write** and shared by all workers in a run — use a copy per worker if they must not collide) |
 | `CHANNEL_ROOT` | fresh temp dir | Where per-run `in/`,`out/` channels live |
-| `AGENTDEV` | `agentdev` | The binary to invoke (the selftest overrides this) |
+| `BOTBRIG` | `botbrig` | The binary to invoke (the selftest overrides this) |
 | `ORCH_ALLOW` | `api.anthropic.com` | Space-separated hosts each worker may reach (`network.mode: allowlist`); fully qualified names only |
 
 Credentials come from a `.env`/`.envrc` in the workspace (e.g. `ANTHROPIC_API_KEY=…`);
@@ -97,17 +97,17 @@ the workers are ephemeral (no `mounts.agent_folder`).
 The task text is written to `in/task.txt` and read by `worker.sh`, rather than
 baked into the command line — robust for long or multi-line tasks, and it doubles
 as a demonstration of the inbound (master → agent) file channel. You could instead
-pass it as an argv element (`-- bash worker.sh "$task"`); agentdev forwards the
+pass it as an argv element (`-- bash worker.sh "$task"`); botbrig forwards the
 trailing `-- …` verbatim, so a single arg survives intact.
 
 ## Spawn siblings, not nested containers
 
 The controller runs on the **host** and spawns workers as **sibling** containers.
-Do **not** have a worker create another agentdev container *inside itself*:
+Do **not** have a worker create another botbrig container *inside itself*:
 
 - It is not supported by default — the image runs unprivileged with no
   `/dev/fuse`, so nested rootless podman typically fails, and neither the
-  `agentdev` launcher nor its image is present inside a worker.
+  `botbrig` launcher nor its image is present inside a worker.
 - Even forced to work, the nested container's home and workspace live inside
   the outer container (ephemeral, lost on exit, a second overlay layer).
 - Agents nesting agents have no central concurrency limit — a container

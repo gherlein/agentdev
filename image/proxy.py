@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""agentdev egress allowlist proxy.
+"""botbrig egress allowlist proxy.
 
 Runs in a sidecar container on an internal (no-egress) podman network together
 with the agent container. The agent is pointed at this proxy via HTTP(S)_PROXY
@@ -21,7 +21,7 @@ Modes:
     tunnel, so such a rule is refused for HTTPS unless MITM is on.
   - MITM ($PROXY_MITM=1, with $PROXY_CA_CERT/$PROXY_CA_KEY): HTTPS is terminated
     and the full URL (host + path) is matched. Requires the agent to trust the
-    CA (agentdev injects it via its CA passthrough). Only CONNECTs to port 443
+    CA (botbrig injects it via its CA passthrough). Only CONNECTs to port 443
     are terminated; tunnels to other ports (SSH on 22) stay raw, host[:port]-checked.
 
 Every decision is appended to $PROXY_LOG_FILE as:  ISO8601<TAB>ALLOW|DENY<TAB>METHOD<TAB>host:port<TAB>path
@@ -103,7 +103,7 @@ def decide(rules, host, port, path):
 # I/O glue (conventional; verify against a live run).
 # ----------------------------------------------------------------------------
 
-ALLOW_FILE = os.environ.get("PROXY_ALLOW_FILE", "/etc/agentdev/allow.txt")
+ALLOW_FILE = os.environ.get("PROXY_ALLOW_FILE", "/etc/botbrig/allow.txt")
 LOG_FILE = os.environ.get("PROXY_LOG_FILE", "")
 PORT = int(os.environ.get("PROXY_PORT", "8080"))
 MITM = os.environ.get("PROXY_MITM", "0") == "1"
@@ -350,7 +350,7 @@ def main():
     if MITM and not (CA_CERT and CA_KEY):
         sys.stderr.write("PROXY_MITM=1 requires PROXY_CA_CERT and PROXY_CA_KEY\n")
         sys.exit(1)
-    sys.stderr.write("agentdev proxy: %d rule(s), mitm=%s, port=%d\n"
+    sys.stderr.write("botbrig proxy: %d rule(s), mitm=%s, port=%d\n"
                      % (len(_rules), MITM, PORT))
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

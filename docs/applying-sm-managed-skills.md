@@ -1,13 +1,13 @@
-# Applying sm-managed skills to an agentdev home
+# Applying sm-managed skills to an botbrig home
 
 [`sm`](https://github.com/gherlein/sm) (skills-mapper) manages a single, agent-neutral
 **canonical store** of skills and places them into each agent's own skills directory.
-agentdev runs an agent whose home is **host folders you mount** (`mounts.agent_folder`). This
+botbrig runs an agent whose home is **host folders you mount** (`mounts.agent_folder`). This
 document shows how the two compose: how skills that `sm` manages get applied to the agent
-running inside an agentdev container.
+running inside an botbrig container.
 
 If you only remember one thing: **the agent home's `.claude/skills/` is the interface. Run
-`sm sync --copy --agent-home <agent_folder>` to populate it, then launch agentdev with
+`sm sync --copy --agent-home <agent_folder>` to populate it, then launch botbrig with
 `mounts.agent_folder` pointed at that folder. The agent in the container reads the skills as
 its own.**
 
@@ -15,7 +15,7 @@ its own.**
 
 Two facts line up exactly:
 
-1. agentdev mounts `<agent_folder>/.claude` into the container at `/home/developer/.claude`
+1. botbrig mounts `<agent_folder>/.claude` into the container at `/home/developer/.claude`
    (see `lib/mounts.sh` + `lib/agents.sh`). So `<agent_folder>/.claude/skills/<name>/` is a
    recognized, mounted location the agent reads from.
 2. `sm`'s `--agent-home <dir>` flag re-roots the `claude-code` agent's skills directory
@@ -36,22 +36,22 @@ and the canonical store is populated (a producer's job — `git clone` a skills 
 # 1. (one time) make sure sm knows about claude-code
 sm probe --yes
 
-# 2. apply the managed skills into the agent home agentdev will mount
-sm sync --copy --agent-home ~/.agentdev/homes/research
-#    → ~/.agentdev/homes/research/.claude/skills/<name>/   (real dirs, each with a .sm-copy marker)
+# 2. apply the managed skills into the agent home botbrig will mount
+sm sync --copy --agent-home ~/.botbrig/homes/research
+#    → ~/.botbrig/homes/research/.claude/skills/<name>/   (real dirs, each with a .sm-copy marker)
 
-# 3. launch the agent against that home (mounts.agent_folder: ~/.agentdev/homes/research in
-#    agentdev-config.json); it reads the skills as its own
+# 3. launch the agent against that home (mounts.agent_folder: ~/.botbrig/homes/research in
+#    botbrig-config.json); it reads the skills as its own
 echo "use the available skills to …" > task.md
-agentdev --prompt task.md
+botbrig --prompt task.md
 ```
 
 Inspect or update at any time:
 
 ```sh
-sm status --agent-home ~/.agentdev/homes/research   # owned / unmanaged / dangling
-sm sync   --copy --agent-home ~/.agentdev/homes/research   # re-apply after the store changes
-sm clean  --agent-home ~/.agentdev/homes/research   # remove only the skills sm placed
+sm status --agent-home ~/.botbrig/homes/research   # owned / unmanaged / dangling
+sm sync   --copy --agent-home ~/.botbrig/homes/research   # re-apply after the store changes
+sm clean  --agent-home ~/.botbrig/homes/research   # remove only the skills sm placed
 ```
 
 ## Two skill channels, coexisting
@@ -93,6 +93,6 @@ materialized and self-contained.
 
 ## Coupling
 
-This integration is intentionally **loose** — the agent home is the only contract, and agentdev
+This integration is intentionally **loose** — the agent home is the only contract, and botbrig
 stays `sm`-agnostic (it still depends only on `podman` and `python3`). You, or an orchestrator,
-run `sm` and then agentdev.
+run `sm` and then botbrig.

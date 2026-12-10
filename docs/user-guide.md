@@ -1,6 +1,6 @@
-# agentdev User Guide
+# botbrig User Guide
 
-agentdev runs a coding agent (Claude Code, `omp`, or `pi`) in an isolated container. **One JSON
+botbrig runs a coding agent (Claude Code, `omp`, or `pi`) in an isolated container. **One JSON
 config file defines the whole launch.** By default a run is **interactive** — you get a shell and
 run the agent yourself; add a **`one-shot`** block to run the agent headless on a prompt and exit.
 The agent's on-disk state is just **host folders you mount**, never your real `~/.claude`.
@@ -8,7 +8,7 @@ The agent's on-disk state is just **host folders you mount**, never your real `~
 See [`README.md`](../README.md) for the quick tour, [`VISION.md`](../VISION.md) for the why, and
 [`DESIGN.md`](../DESIGN.md) for the how.
 
-## 1. What agentdev mounts
+## 1. What botbrig mounts
 
 - **The workspace** (`workspace.source`, mounted at `/<mount>`) — the only project code the agent
   sees. The agent starts here.
@@ -24,16 +24,16 @@ Everything else stays outside unless the config mounts it.
 
 ### Install the launcher
 ```bash
-git clone https://github.com/gherlein/agentdev ~/src/agentdev && cd ~/src/agentdev
+git clone https://github.com/gherlein/botbrig ~/src/botbrig && cd ~/src/botbrig
 make install                     # symlink the launcher onto your PATH (~/.local/bin)
 ```
 `make install` symlinks the launcher (it sources `lib/`, `templates/`, `image/` from the checkout).
 Or install a tagged release with Homebrew (`brew tap gherlein/tap && brew trust gherlein/tap &&
-brew install agentdev`).
+brew install botbrig`).
 
 ### Build the image
 ```bash
-make build                       # build ghcr.io/gherlein/agentdev:latest
+make build                       # build ghcr.io/gherlein/botbrig:latest
 make digest                      # print the pin-by-digest ref for the `image` key
 ```
 Re-run after changing anything under `image/`. A Homebrew install pulls the image from ghcr.io on
@@ -52,13 +52,13 @@ The launcher reads a config file and launches the container. Its only options:
 | `-h`, `--help` | usage |
 
 There are **no other flags and no subcommands**. The config path is resolved in order: `-c` →
-`$AGENTDEV_CONFIG` → `./agentdev-config.json`; if none exists, agentdev refuses to launch.
+`$BOTBRIG_CONFIG` → `./botbrig-config.json`; if none exists, botbrig refuses to launch.
 
 ```bash
 cd ~/src/my-project
-cp -r ~/src/agentdev/templates/claude ./agentdev && cp agentdev/agentdev-config.json .
-agentdev --dry-run     # check the plan first
-agentdev               # no one-shot block -> a shell; run `claude` inside
+cp -r ~/src/botbrig/templates/claude ./botbrig && cp botbrig/botbrig-config.json .
+botbrig --dry-run     # check the plan first
+botbrig               # no one-shot block -> a shell; run `claude` inside
 ```
 
 ## 4. The config file
@@ -70,7 +70,7 @@ file's directory.
 
 ```jsonc
 {
-  "image": "ghcr.io/gherlein/agentdev:latest",
+  "image": "ghcr.io/gherlein/botbrig:latest",
 
   "workspace": {
     "source": ".",            // host folder mounted at /<mount>
@@ -86,11 +86,11 @@ file's directory.
   "sudo": false,              // true: passwordless sudo inside (default: hardened)
 
   "mounts": {
-    "agent_folder": "~/.agentdev/homes/myproject",                  // host dir as the agent home (omit = ephemeral)
+    "agent_folder": "~/.botbrig/homes/myproject",                  // host dir as the agent home (omit = ephemeral)
     "read_only":  [ { "src": "~/ref", "dest": "/ref" } ],           // { src, dest } folder pairs
     "read_write": [ { "src": "~/out", "dest": "/out" } ],
-    "history": "~/.agentdev/myproject/history",                     // optional: redirect this run's history
-    "memory":  "~/.agentdev/myproject/memory",                     // optional: redirect this run's memory
+    "history": "~/.botbrig/myproject/history",                     // optional: redirect this run's history
+    "memory":  "~/.botbrig/myproject/memory",                     // optional: redirect this run's memory
     "tty_devices": ["/dev/ttyUSB0"]                                 // serial/tty devices (/dev/ttyX)
   },
 
@@ -109,11 +109,11 @@ the safe side (SSH and USB off, no sudo); see [§8a](#8a-secure-defaults).
 
 ## 5. Interactive vs one-shot
 
-- **Interactive (default):** agentdev drops you into a shell. Run `claude` / `omp` / `pi` yourself
+- **Interactive (default):** botbrig drops you into a shell. Run `claude` / `omp` / `pi` yourself
   and pick the model inside.
-- **One-shot (`one-shot` block, or `--prompt`):** agentdev runs the named agent headless on the
+- **One-shot (`one-shot` block, or `--prompt`):** botbrig runs the named agent headless on the
   prompt file, then exits. `agent` and `model` live here because this is the only mode where
-  agentdev launches the agent.
+  botbrig launches the agent.
 
 ## 6. The agent home, history, and memory
 
@@ -124,7 +124,7 @@ the safe side (SSH and USB off, no sudo); see [§8a](#8a-secure-defaults).
 - **Persist:** set `agent_folder` to a kept folder; the agent's config, history, and memory live
   there across runs.
 - **Split out history/memory:** set `mounts.history` and/or `mounts.memory` to separate host
-  folders. agentdev mounts each at the agent's known location under the home, so you can reuse one
+  folders. botbrig mounts each at the agent's known location under the home, so you can reuse one
   `agent_folder` for config while keeping each run's history or memory separate for later analysis.
   Omit them and that data stays in `agent_folder` (or on the ephemeral container filesystem if
   that's omitted too — lost on exit).
@@ -133,7 +133,7 @@ Only Claude has a separable memory folder today; see [§9](#9-supported-agents).
 
 ## 7. Environment and credentials
 
-**agentdev forwards no credentials through the config.** The agent reads everything it needs —
+**botbrig forwards no credentials through the config.** The agent reads everything it needs —
 `ANTHROPIC_API_KEY`, `AWS_*`, a gateway `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, model
 routing — from a **`.env` or `.envrc` in the workspace launch folder**. An interactive shell loads
 it via `direnv`; a one-shot run sources it before invoking the agent.
@@ -150,7 +150,7 @@ To keep a secret out of your repo, put it in a private host file and inject it w
 - `allowlist` — only `network.allow` destinations, via a filtering proxy sidecar; optional egress
   `log` and per-URL `mitm`. Add your model's host (e.g. `api.anthropic.com`) to `allow`.
 
-SSH works under `allowlist` too: agentdev mounts a read-only ssh config that sends every ssh
+SSH works under `allowlist` too: botbrig mounts a read-only ssh config that sends every ssh
 connection through the proxy, so `git push` over SSH reaches allowlisted hosts and is logged. The
 rule must cover port 22 (`github.com` or `github.com:22`; `github.com:443` refuses SSH), and the
 key comes from `workspace.ssh: true`. With `mitm: true`, only port 443 is TLS-terminated.
@@ -192,7 +192,7 @@ What a run gets beyond its workspace is something the config names. Each line is
 - **Git lock:** under a writable workspace and every `read_write` folder, git hooks and config are
   read-only. `git commit` works inside; `git config`, `git remote add`, `git push -u` tracking
   writes do not. Do those on the host. Plan line: `git lock:`.
-- **Host-run review:** after the run agentdev lists changed Makefiles, `package.json`, `.envrc`,
+- **Host-run review:** after the run botbrig lists changed Makefiles, `package.json`, `.envrc`,
   CI workflows, editor tasks, hook-manager scripts and executables in the writable mounts. Read
   it before running anything on the host. Plan line: `host-run:`.
 
@@ -211,8 +211,8 @@ model environment best-effort for now.
 
 ## 10. Templates and examples
 
-- `templates/<agent>/` — copy-by-hand starter kits (`agentdev-config.json` + the agent's
-  instruction file + `env.example`). `cp -r templates/claude ./agentdev` and edit.
+- `templates/<agent>/` — copy-by-hand starter kits (`botbrig-config.json` + the agent's
+  instruction file + `env.example`). `cp -r templates/claude ./botbrig` and edit.
 - `examples/minimal` — the smallest interactive config.
 - `examples/isolated` — a locked-down headless run, as one profile folder (config + `home/`).
 - `examples/untrusted` — the preset for untrusted repos, prompts and skills: allowlist, read-only
@@ -225,11 +225,11 @@ model environment best-effort for now.
 | Symptom | Fix |
 |---|---|
 | `Error: ... unknown key` | A typo or a retired key; the message names it and the replacement. |
-| `Error: no config file` | Pass `-c`, set `$AGENTDEV_CONFIG`, or add `./agentdev-config.json`. |
+| `Error: no config file` | Pass `-c`, set `$BOTBRIG_CONFIG`, or add `./botbrig-config.json`. |
 | `Error: agent 'X' has no separable memory/history folder` | Remove `mounts.memory`/`mounts.history` for that agent. |
 | `Error: agent home is already in use` | Another run holds the same `agent_folder`; wait or remove the orphan container. |
-| one-shot auth fails | Put `ANTHROPIC_API_KEY` in a `.env`/`.envrc` in the workspace (agentdev passes no credentials via config). |
-| `Error: ... not an existing directory/file` | A mount source does not exist; agentdev is fail-closed on mounts. |
+| one-shot auth fails | Put `ANTHROPIC_API_KEY` in a `.env`/`.envrc` in the workspace (botbrig passes no credentials via config). |
+| `Error: ... not an existing directory/file` | A mount source does not exist; botbrig is fail-closed on mounts. |
 | `Error: network.mode is required` | Add `"network": { "mode": ... }`: `none`, `allowlist` (+ `allow`), or `off`. |
 | `Error: ... exposes a protected host path` | A mount is, is inside, or contains `~/.ssh` or the host claude config. Copy what the agent needs into its own folder. |
 | `sudo: The "no new privileges" flag is set, which prevents sudo from running as root.` | The run is hardened. Set `"sudo": true` for runs that need it. |

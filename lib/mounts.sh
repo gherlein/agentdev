@@ -17,7 +17,7 @@ RESERVED_TARGETS=(
   /home/developer/.ssh
   /home/developer/.ssh/known_hosts
   /home/developer/mounts
-  /home/developer/.agentdev-prompt
+  /home/developer/.botbrig-prompt
   /ssh-agent
 )
 
@@ -41,7 +41,7 @@ assert_not_protected() {
     for p in "${pforms[@]}"; do
       if [[ "$s" == / || "$s" == "$p" || "$s" == "$p"/* || "$p" == "$s"/* ]]; then
         echo "Error: $desc: $src exposes a protected host path ($p)." >&2
-        echo "       agentdev never mounts ~/.ssh or the host claude config. Copy what the agent" >&2
+        echo "       botbrig never mounts ~/.ssh or the host claude config. Copy what the agent" >&2
         echo "       needs into its own folder; use workspace.ssh or host_login for keys and login." >&2
         exit 1
       fi
@@ -95,7 +95,7 @@ collect_mounts() {
   local dir="$1"
   WORKSPACE_MOUNT=(); VOLUME_MOUNTS=(); DEVICE_MOUNTS=(); HOME_MOUNTS=()
   GIT_LOCK_COUNT=0; HOSTRUN_ROOTS=(); WRITABLE_PAIRS=(); CONFIG_LOCK=""
-  MOUNTS_CONTENT="# agentdev mount map\n# HOST PATH -> CONTAINER PATH (mode)\n"
+  MOUNTS_CONTENT="# botbrig mount map\n# HOST PATH -> CONTAINER PATH (mode)\n"
   USED_TARGETS=()
 
   register_target "/$dir" "workspace"
@@ -229,7 +229,7 @@ _lock_gitdir() {
 
 # _mount_home - mount the agent's home dir(s) from agent_folder (pre-creating an
 # empty, host-owned home when the folder is new), then overlay the optional history
-# and memory redirects at the agent-specific path agentdev knows.
+# and memory redirects at the agent-specific path botbrig knows.
 _mount_home() {
   local item kind host cont
   if [[ -n "$MNT_AGENT_FOLDER" ]]; then

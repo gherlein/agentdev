@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# release.sh - cut a tagged release of agentdev and update the Homebrew tap.
+# release.sh - cut a tagged release of botbrig and update the Homebrew tap.
 #
-# agentdev ships no compiled binary, so there is no GoReleaser step. A release is:
+# botbrig ships no compiled binary, so there is no GoReleaser step. A release is:
 #   1. an annotated git tag vX.Y.Z pushed to origin (GitHub then serves the source
 #      tarball at /archive/refs/tags/vX.Y.Z.tar.gz), and
 #   2. a commit to the Homebrew tap's main (gherlein/homebrew-tap) that updates the
@@ -24,12 +24,12 @@ if [[ -z "${_WITHGH:-}" ]] && command -v withgh >/dev/null; then
   exec withgh "$0" "$@"
 fi
 
-REPO_SLUG="gherlein/agentdev"
+REPO_SLUG="gherlein/botbrig"
 TAP_SLUG="gherlein/homebrew-tap"
-FORMULA_IN_TAP="Formula/agentdev.rb"
+FORMULA_IN_TAP="Formula/botbrig.rb"
 
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
-TEMPLATE="$ROOT/packaging/agentdev.rb.tmpl"
+TEMPLATE="$ROOT/packaging/botbrig.rb.tmpl"
 
 die()  { echo "release: $*" >&2; exit 1; }
 note() { echo "==> $*" >&2; }
@@ -104,7 +104,7 @@ if [[ "$ASSUME_YES" != yes ]]; then
 fi
 
 note "tagging $TAG and pushing"
-git tag -a "$TAG" -m "agentdev $TAG"
+git tag -a "$TAG" -m "botbrig $TAG"
 git push origin "$TAG"
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -122,7 +122,7 @@ git add "$FORMULA_IN_TAP"
 if git diff --cached --quiet; then
   note "tap formula already at $TAG; nothing to push"
 else
-  git commit -q -m "agentdev $TAG"
+  git commit -q -m "botbrig $TAG"
   git push -q origin main || die "could not push to $TAP_SLUG main (fix, then commit $FORMULA_IN_TAP by hand)"
 fi
 
@@ -133,6 +133,6 @@ Release $TAG tagged and pushed; tap formula updated on $TAP_SLUG main.
 Verify the install:
   brew tap gherlein/tap
   brew trust gherlein/tap
-  brew install agentdev
-  agentdev --help
+  brew install botbrig
+  botbrig --help
 EOF

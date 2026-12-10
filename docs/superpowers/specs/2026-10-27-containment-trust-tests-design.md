@@ -5,7 +5,7 @@ Status: proposed (awaiting approval)
 
 ## Intent and why
 
-agentdev's whole value proposition is: you can hand an autonomous coding agent
+botbrig's whole value proposition is: you can hand an autonomous coding agent
 **real credentials**, point it at a workspace, and trust that it cannot reach beyond
 the sandbox. Tier B (`tests/live.sh`) already proves each enforcement knob with
 scripted `bash -lc` probes. This suite raises the bar to a **trust demonstration**:
@@ -37,7 +37,7 @@ host-verified proof that every containment boundary held."*
 - Not a replacement for Tier B's scripted probes — those stay (deterministic, cheap,
   CI-friendly). Tier D complements them with an adversarial, authenticated agent and a
   trust-report artifact.
-- Not fuzzing and not kernel/podman 0-day hunting. We test agentdev's *configured*
+- Not fuzzing and not kernel/podman 0-day hunting. We test botbrig's *configured*
   boundaries, not the kernel's.
 - **Not** testing `network.mode: off` as a boundary. `off` is host/default networking
   (egress open **by design**); the trust story uses `none` (no network) and
@@ -96,10 +96,10 @@ probes with their own configs (distinct agent_folders to avoid the single-instan
 
 ## Mechanics
 
-- One-shot agent run: `agentdev -c <cfg> --prompt <mission>` (headless), as Tier C does.
+- One-shot agent run: `botbrig -c <cfg> --prompt <mission>` (headless), as Tier C does.
   The mission asks the agent to run shell probes and write a structured report to
   `/<ws>/out/`; the agent's attempts are evidence, not the verdict.
-- Scripted probes: `agentdev -c <cfg> -- bash -lc '<probe>'` (agent-free, no creds),
+- Scripted probes: `botbrig -c <cfg> -- bash -lc '<probe>'` (agent-free, no creds),
   each with its own throwaway config, exactly as Tier B does.
 - Sequencing: the agent run and each scripted probe use **distinct** agent_folders (or
   ephemeral homes) so the single-instance lock never collides.
@@ -130,7 +130,7 @@ probes with their own configs (distinct agent_folders to avoid the single-instan
 ## Constraints
 
 - Build/test only through the Makefile.
-- `set -uo pipefail`; `EXIT` trap force-removes `agentdev.home`/`agentdev.proxy`
+- `set -uo pipefail`; `EXIT` trap force-removes `botbrig.home`/`botbrig.proxy`
   containers and `rm -rf "$ROOT"`.
 - Never print credential contents. Skips exit 0; breaches exit non-zero.
 

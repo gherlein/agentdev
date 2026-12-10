@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""agentdev network sink.
+"""botbrig network sink.
 
 Runs in a sidecar container whose network namespace the agent container joins
 (podman --network container:<sink>). It owns that namespace's routing, because the
@@ -185,7 +185,7 @@ def log_line(kind, dest, detail, now):
 # ----------------------------------------------------------------------------
 
 LOG_FILE = os.environ.get("SINK_LOG_FILE", "")
-READY_FILE = "/run/agentdev-sink.ready"
+READY_FILE = "/run/botbrig-sink.ready"
 DNS_PORT = 53
 ETH_P_ALL = 0x0003
 _log_lock = threading.Lock()
@@ -269,7 +269,7 @@ def main():
         threading.Thread(target=serve_dns, args=(sock,), daemon=True).start()
     with open(READY_FILE, "w") as fh:
         fh.write("ready\n")
-    sys.stderr.write("agentdev sink: ready (ipv6=%s, exempt=%s)\n" % (with_ipv6, sorted(exempt)))
+    sys.stderr.write("botbrig sink: ready (ipv6=%s, exempt=%s)\n" % (with_ipv6, sorted(exempt)))
     sniff(capture, exempt)
 
 

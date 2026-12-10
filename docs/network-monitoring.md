@@ -1,6 +1,6 @@
 # Network monitoring: seeing every attempt an agent makes
 
-agentdev's `allowlist` mode stops an agent reaching any host you did not list. This page is
+botbrig's `allowlist` mode stops an agent reaching any host you did not list. This page is
 about the other half: **seeing every attempt**, including the ones that never touch the proxy,
 and telling an agent program's own background traffic apart from something the model asked
 for. It covers what is logged, how, how to read it, and how to quiet the agents' own traffic
@@ -42,7 +42,7 @@ flowchart LR
   P -->|allowed hosts only| I((internet))
   A -->|direct IP, UDP, ICMP| L[looped back:<br/>refused at once, logged]
   A -->|DNS to 127.0.0.1| D[sink DNS:<br/>logged, NXDOMAIN]
-  S --> E[(agentdev-egress.log)]
+  S --> E[(botbrig-egress.log)]
   P --> E
 ```
 
@@ -61,12 +61,12 @@ What the sink does:
    query sent straight to an outside resolver (`dig @8.8.8.8 ...`) loops back to the sink too,
    so it is logged by name as well as by address.
 4. **Keeps the agent working.** The agent's `/etc/hosts` lists the proxy's address, so it finds
-   the proxy without DNS, and its own fixed hostname (`agentdev`), so `sudo` does not complain.
+   the proxy without DNS, and its own fixed hostname (`botbrig`), so `sudo` does not complain.
 
 The internal network itself is now created with `--disable-dns`, so podman's own DNS server is
 not there to be queried either.
 
-agentdev waits until the sink reports ready before it starts the agent, and refuses the run if
+botbrig waits until the sink reports ready before it starts the agent, and refuses the run if
 the sink cannot set itself up. Both sidecars and the networks are removed when the run ends.
 
 ### Which runs get it
@@ -86,7 +86,7 @@ log.
 ## Reading the egress log
 
 With `network.log: true` the proxy and the sink append to one file,
-`<agent_folder>/agentdev-egress.log`, one tab-separated line per decision:
+`<agent_folder>/botbrig-egress.log`, one tab-separated line per decision:
 
 ```text
 ISO8601  ALLOW|DENY  KIND     destination                   detail
@@ -105,10 +105,10 @@ replaced with `?`, so a hostile name cannot break the format.
 
 ```bash
 # Tally by decision, kind and destination
-cut -f2,3,4 <agent_folder>/agentdev-egress.log | sort | uniq -c | sort -rn
+cut -f2,3,4 <agent_folder>/botbrig-egress.log | sort | uniq -c | sort -rn
 
 # Everything that tried to go around the proxy
-grep -P '\tDENY\t(DNS|TCP|UDP|ICMP|IP)\t' <agent_folder>/agentdev-egress.log
+grep -P '\tDENY\t(DNS|TCP|UDP|ICMP|IP)\t' <agent_folder>/botbrig-egress.log
 ```
 
 An example from a real Claude Code run (tabs shown as spaces):
@@ -134,7 +134,7 @@ for updates, sending telemetry or discovering models. So:
 - **Each agent program has a fixed startup baseline** (next section). A line in the baseline that
   happens outside any tool call is the program; anything else needs a look.
 
-The agentdev-lab factory does this correlation for every step and reports, per run, how many
+The botbrig-lab factory does this correlation for every step and reports, per run, how many
 attempts were model-initiated, harness baseline, or unexplained.
 
 ## Quieting the agents' own traffic
@@ -203,7 +203,7 @@ with every built-in provider disabled, and no setting or environment variable in
 turns it off, so it stays as one baseline line per start.
 
 omp keeps discovery results in `~/.omp/agent/models.db`. A home that starts empty every run (as
-in agentdev-lab's factory) has no such cache, so it makes these attempts at every start.
+in botbrig-lab's factory) has no such cache, so it makes these attempts at every start.
 
 ### pi
 

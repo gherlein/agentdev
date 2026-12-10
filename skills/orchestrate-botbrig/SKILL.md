@@ -1,20 +1,20 @@
 ---
-name: orchestrate-agentdev
+name: orchestrate-botbrig
 description: >-
-  Use when the user wants to run one or more tasks in isolated agentdev
+  Use when the user wants to run one or more tasks in isolated botbrig
   containers and collect the results — e.g. "fan these subtasks out to separate
-  agents", "run each of these in its own sandbox", "spin up N agentdev workers
+  agents", "run each of these in its own sandbox", "spin up N botbrig workers
   for this", or driving a batch of unattended `claude -p` jobs. Covers launching
-  one or many agentdev sessions, passing each a task, and getting results back.
-  Not for a single interactive agentdev session the user runs themselves.
+  one or many botbrig sessions, passing each a task, and getting results back.
+  Not for a single interactive botbrig session the user runs themselves.
 ---
 
-# Orchestrating agentdev sessions
+# Orchestrating botbrig sessions
 
-Spawn one or more **agentdev** containers, hand each a task, and collect results.
+Spawn one or more **botbrig** containers, hand each a task, and collect results.
 Each worker is an isolated, fresh agent; the controller (you) fans out and
 gathers. This skill is the procedure and the safety rules — the working
-implementation lives in `examples/one-shot-orchestrator/` in the agentdev repo.
+implementation lives in `examples/one-shot-orchestrator/` in the botbrig repo.
 
 ## Before doing anything: confirm and plan
 
@@ -40,7 +40,7 @@ cat > worker.json <<'EOF'
 EOF
 echo "<the task>" > task.md
 # ANTHROPIC_API_KEY comes from a .env/.envrc in the workspace (the agent loads it)
-answer=$(agentdev -c worker.json --prompt task.md)
+answer=$(botbrig -c worker.json --prompt task.md)
 ```
 
 Three things are mandatory for an **unattended** worker (each fails or hangs if omitted):
@@ -49,19 +49,19 @@ Three things are mandatory for an **unattended** worker (each fails or hangs if 
   Use `allowlist` with the model host (`api.anthropic.com`) and only the hosts the task
   needs (`orchestrate.sh` takes extra hosts from `ORCH_ALLOW`, space-separated). Use
   `off` only on the user's say-so. For anything beyond this minimal config (registries,
-  SSH pushes, persistent homes), see the `write-agentdev-config` skill.
+  SSH pushes, persistent homes), see the `write-botbrig-config` skill.
 - **Credentials in a `.env`/`.envrc` in the workspace** (e.g. `ANTHROPIC_API_KEY=…`) —
-  headless runs cannot do an interactive login, and agentdev passes no credentials
+  headless runs cannot do an interactive login, and botbrig passes no credentials
   through the config. An API key also keeps account-level claude.ai connectors out of
   the worker. If the key file must stay out of the repo, inject it with `workspace.files`.
 - Use `--prompt <file>` (or a `one-shot` block) rather than a raw `-- claude -p "…"`:
-  agentdev runs `claude --dangerously-skip-permissions` with stdin closed, so the worker
+  botbrig runs `claude --dangerously-skip-permissions` with stdin closed, so the worker
   neither stalls on approvals nor hangs on a TTY.
 
 The worker is **ephemeral** — no `mounts.agent_folder`, so its home is discarded on exit.
 `workspace.source` is the repo the task is about (default: the config file's dir).
 
-agentdev prints its diagnostics to **stderr**, so stdout is clean — capturing
+botbrig prints its diagnostics to **stderr**, so stdout is clean — capturing
 `$(…)` gives you just the agent's answer.
 
 ## Getting results back
@@ -70,7 +70,7 @@ agentdev prints its diagnostics to **stderr**, so stdout is clean — capturing
 - **Structured / multiple artifacts:** bind a per-run channel dir via the config's
   `mounts.read_write` array (`[{ "src": "<host-dir>", "dest": "/external/<run>" }]`); the worker writes its
   result there with an **atomic rename** (temp → `mv`), and you read it after the
-  worker exits. Completion needs no signal of its own: `agentdev` runs `podman
+  worker exits. Completion needs no signal of its own: `botbrig` runs `podman
   run --rm` in the foreground, so the worker process exiting *is* "task done".
   `examples/one-shot-orchestrator/worker.sh` does exactly this.
 
@@ -93,19 +93,19 @@ agentdev prints its diagnostics to **stderr**, so stdout is clean — capturing
 ## Do not nest — spawn siblings from the host
 
 Always run the workers from the **host** (or wherever the controller runs), as
-sibling containers side by side. **Never** have a worker create another agentdev
-container *inside itself* (running `podman`/`agentdev` within its own sandbox):
+sibling containers side by side. **Never** have a worker create another botbrig
+container *inside itself* (running `podman`/`botbrig` within its own sandbox):
 
 - It is not supported by default — the image runs unprivileged with no
   `/dev/fuse`, so nested rootless podman typically fails, and the launcher and
-  agentdev image aren't present inside a worker anyway.
+  botbrig image aren't present inside a worker anyway.
 - Even when forced to work, the nested container's profile and workspace live
   inside the outer container's filesystem — ephemeral, lost on exit, and stacked
   on a second overlay.
 - Recursion (agents nesting agents) has no central concurrency limit — a
   container fork-bomb.
 
-If a worker needs more agentdev instances, it must **ask the host controller** to
+If a worker needs more botbrig instances, it must **ask the host controller** to
 spawn them — e.g. write a request into its channel's `in/`/`out/` dir and let the
 host master launch the new siblings (which it can throttle and clean up). The
 worker never launches containers itself.
@@ -114,15 +114,15 @@ worker never launches containers itself.
 
 1. Gather the task list; agree on concurrency.
 2. Ensure the workspace has a `.env`/`.envrc` with `ANTHROPIC_API_KEY` (exporting it on
-   the host does nothing: agentdev passes no host environment), and that the image is
-   present (`podman pull ghcr.io/gherlein/agentdev:latest`, or `make build` in the repo).
+   the host does nothing: botbrig passes no host environment), and that the image is
+   present (`podman pull ghcr.io/gherlein/botbrig:latest`, or `make build` in the repo).
 3. Dry-run one worker (`--dry-run`) and show it.
 4. On go-ahead, launch — via `orchestrate.sh` for a batch, or the primitive for one.
 5. Collect each result (captured stdout, or `<channel>/*/out/result.txt`).
 6. Report per-task success/failure; a worker's non-zero exit or missing result
-   file means it failed — surface its `stderr.log`/`agentdev.log`.
+   file means it failed — surface its `stderr.log`/`botbrig.log`.
 
-## References (in the agentdev repo)
+## References (in the botbrig repo)
 
 - `examples/one-shot-orchestrator/` — the working controller + worker + selftest.
 - `docs/user-guide.md` §5 — interactive vs one-shot.

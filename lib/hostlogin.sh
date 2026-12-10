@@ -1,6 +1,6 @@
 #!/bin/bash
 # hostlogin.sh - stage the operator's host claude login into the container for one run.
-# With `"host_login": true`, agentdev copies the host's claude credentials file into a
+# With `"host_login": true`, botbrig copies the host's claude credentials file into a
 # per-run staging dir and bind-mounts that copy read-write at the agent's credentials
 # path, so claude inside is logged in with no .env, token, or hand-seeded home. The live
 # file is never a mount source, and the copy is discarded on exit (see DESIGN-host-login.md).

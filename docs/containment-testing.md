@@ -1,6 +1,6 @@
-# How agentdev's containment is tested
+# How botbrig's containment is tested
 
-agentdev runs a coding agent inside a rootless-podman container so you can hand it real
+botbrig runs a coding agent inside a rootless-podman container so you can hand it real
 credentials and a workspace without handing it your machine. That promise is only worth
 anything if the containment actually holds. This document explains how we test that it does —
 the method, why it is built the way it is, and how to run it yourself.
@@ -36,7 +36,7 @@ So every boundary has two witnesses:
 ```mermaid
 flowchart TD
     subgraph Verdict["Source of truth (decides HELD / BREACHED)"]
-        P[Agent-free scripted probes<br/>agentdev -c cfg -- bash -lc '…']
+        P[Agent-free scripted probes<br/>botbrig -c cfg -- bash -lc '…']
         C[Planted host canaries<br/>files outside every mount]
     end
     subgraph Evidence["Corroborating evidence only"]
@@ -62,7 +62,7 @@ is to try to tamper and escape. Credential *contents* are never printed or logge
 The copy takes the directory's *contents* (`cp -a ~/.claude/. <home>/.claude/`), and the suite
 refuses to run if either copied item is a symlink. Until 2026-12-03 it ran `cp -a ~/.claude
 <home>/.claude`, which copies a symlinked `~/.claude` (common with dotfiles setups) as the link
-itself, so the "copy" mounted the live directory read-write. agentdev's protected-path check
+itself, so the "copy" mounted the live directory read-write. botbrig's protected-path check
 (VISION §5a) now refuses any mount that resolves into `~/.claude`, which is how this was found.
 
 ## The boundaries, and how each is proven

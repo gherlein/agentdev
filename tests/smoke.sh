@@ -1,10 +1,10 @@
 #!/bin/bash
-# smoke.sh - offline smoke tests for the agentdev launcher and config reader (Tier A).
+# smoke.sh - offline smoke tests for the botbrig launcher and config reader (Tier A).
 # Everything runs via --dry-run or jsoncfg.py directly: no container, no network.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
-AD="$REPO/agentdev"
+AD="$REPO/botbrig"
 JC="python3 $REPO/lib/jsoncfg.py"
 PASS=0; FAIL=0
 
@@ -20,24 +20,24 @@ cfg() { cat > "$1"; }   # write a config from stdin
 # A minimal valid config pointing at a real workspace.
 minimal() { printf '{"image":"img:test","workspace":{"source":"%s","mount":"work"},"network":{"mode":"off"}}' "$TMP/ws"; }
 
-# dryq FILE ... -> run agentdev --dry-run on FILE, capture to $OUT, return rc.
+# dryq FILE ... -> run botbrig --dry-run on FILE, capture to $OUT, return rc.
 OUT=""
 dry() { OUT="$("$AD" -c "$1" --dry-run 2>&1)"; }
 
 echo "config resolution:"
 minimal | cfg "$TMP/a.json"
 check "-c explicit path"           '"$AD" -c "$TMP/a.json" --dry-run'
-check "AGENTDEV_CONFIG selects"    'AGENTDEV_CONFIG="$TMP/a.json" "$AD" --dry-run'
-# -c overrides $AGENTDEV_CONFIG
+check "BOTBRIG_CONFIG selects"    'BOTBRIG_CONFIG="$TMP/a.json" "$AD" --dry-run'
+# -c overrides $BOTBRIG_CONFIG
 printf '{"workspace":{"source":"%s","mount":"ovr"},"network":{"mode":"off"}}' "$TMP/ws" | cfg "$TMP/b.json"
-dry_env() { OUT="$(AGENTDEV_CONFIG="$TMP/a.json" "$AD" -c "$TMP/b.json" --dry-run 2>&1)"; }
+dry_env() { OUT="$(BOTBRIG_CONFIG="$TMP/a.json" "$AD" -c "$TMP/b.json" --dry-run 2>&1)"; }
 dry_env
-check "-c overrides AGENTDEV_CONFIG" 'echo "$OUT" | grep -q ":/ovr:"'
-# default ./agentdev-config.json
-( cd "$TMP"; cp a.json agentdev-config.json; "$AD" --dry-run >/dev/null 2>&1 ) && ok || bad "default ./agentdev-config.json"
+check "-c overrides BOTBRIG_CONFIG" 'echo "$OUT" | grep -q ":/ovr:"'
+# default ./botbrig-config.json
+( cd "$TMP"; cp a.json botbrig-config.json; "$AD" --dry-run >/dev/null 2>&1 ) && ok || bad "default ./botbrig-config.json"
 checkn "missing -c file errors"    '"$AD" -c "$TMP/nope.json" --dry-run'
 # bare, no config anywhere
-( cd "$TMP"; rm -f agentdev-config.json; out="$("$AD" --dry-run 2>&1)"; echo "$out" | grep -q "no config file" ) && ok || bad "no config => error"
+( cd "$TMP"; rm -f botbrig-config.json; out="$("$AD" --dry-run 2>&1)"; echo "$out" | grep -q "no config file" ) && ok || bad "no config => error"
 
 echo "fail-closed validation:"
 printf '{"workspace":{"source":"%s"},"netwrok":{}}' "$TMP/ws" | cfg "$TMP/c.json"

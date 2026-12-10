@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Let an agentdev config name a bundle of skills (a profile and/or an inline list) and have agentdev materialize exactly that set into the agent's `.claude/skills`, read-only, from one shared store.
+**Goal:** Let an botbrig config name a bundle of skills (a profile and/or an inline list) and have botbrig materialize exactly that set into the agent's `.claude/skills`, read-only, from one shared store.
 
 **Architecture:** A new `skills` block in the config is validated by the schema and read by `config.sh`. A new `lib/skills.sh` resolves the requested names against the store, validates each is a conforming skill, folds in a persistent home's hand-placed skills (hand-placed wins on collision), copies the final set into one per-run staging directory, and mounts that directory **read-only** at `/home/developer/.claude/skills`. The launcher wires in the call, the mount, the dry-run plan line, and staging cleanup.
 
@@ -13,9 +13,9 @@
 ## Global Constraints
 
 - Build and test only through the Makefile (`make test`, `make lint`, `make test-live`).
-- No new runtime dependencies beyond bash + python3 (agentdev's floor).
+- No new runtime dependencies beyond bash + python3 (botbrig's floor).
 - Config is validated **fail-closed**; an unknown key or unresolved skill/profile aborts before launch.
-- Store default: `${XDG_DATA_HOME:-$HOME/.local/share}/skills`. Profiles dir: `${XDG_CONFIG_HOME:-$HOME/.config}/agentdev/profiles/<name>`.
+- Store default: `${XDG_DATA_HOME:-$HOME/.local/share}/skills`. Profiles dir: `${XDG_CONFIG_HOME:-$HOME/.config}/botbrig/profiles/<name>`.
 - Skills are **read-only** in the container (RO bind mount, not file permissions).
 - One mount for the whole skills set, regardless of count.
 - Comments explain WHY; match the existing `lib/*.sh` style; no emoji in code.
@@ -35,7 +35,7 @@
 - `lib/jsoncfg.py` (modify) — add the `skills` schema group.
 - `lib/config.sh` (modify) — read `skills.*` into globals.
 - `lib/skills.sh` (create) — resolve, validate, fold, stage, mount.
-- `agentdev` (modify) — source `skills`; call `collect_skills`; add the mount to the podman argv; add the dry-run plan line; clean up staging on exit.
+- `botbrig` (modify) — source `skills`; call `collect_skills`; add the mount to the podman argv; add the dry-run plan line; clean up staging on exit.
 - `tests/matrix.py` (modify) — offline dry-run cases (group G6).
 - `tests/live.sh` (modify) — one Tier B case: a mounted skill is present and not writable.
 - `README.md`, `docs/testing-plan.md` (modify) — document the `skills` block.
@@ -64,7 +64,7 @@
 
 **Files:**
 - Create: `lib/skills.sh`
-- Modify: `agentdev` (source `skills`; call resolver; dry-run plan line)
+- Modify: `botbrig` (source `skills`; call resolver; dry-run plan line)
 - Test: `tests/matrix.py` (new group G6)
 
 **Interfaces:**
@@ -85,9 +85,9 @@
   - negative: a requested name whose store dir lacks `SKILL.md` → non-zero exit;
   - fold/collision: `MNT_AGENT_FOLDER` with a hand-placed `git-ops/SKILL.md` + profile also offering `git-ops` → plan still lists `git-ops` once and stderr has a `Note:` that the hand-placed one wins.
 - [ ] **Step 2: Run to verify it fails** — `python3 ./tests/matrix.py` → G6 fails (no `skills.sh`).
-- [ ] **Step 3: Implement** — write `lib/skills.sh` with the functions above. `skills_resolve` reads the profile file at `${XDG_CONFIG_HOME:-$HOME/.config}/agentdev/profiles/$SKILLS_PROFILE` (strip `#` comments and blanks), unions with `SKILLS_INCLUDE`, dedupes, validates each name against `$SKILLS_STORE/<name>` via `skills_is_conforming` (abort on miss), and applies the hand-placed-wins precedence. `collect_skills` sets `SKILLS_LIST` from `skills_resolve` and `SKILLS_MOUNT=()`. In `agentdev`: add `skills` to the `for m in config agents mounts net skills` source loop; after `collect_mounts`, call `collect_skills`; add a dry-run plan line `echo "skills:        ${SKILLS_LIST:-(none)} -> /home/developer/.claude/skills (ro)"`.
+- [ ] **Step 3: Implement** — write `lib/skills.sh` with the functions above. `skills_resolve` reads the profile file at `${XDG_CONFIG_HOME:-$HOME/.config}/botbrig/profiles/$SKILLS_PROFILE` (strip `#` comments and blanks), unions with `SKILLS_INCLUDE`, dedupes, validates each name against `$SKILLS_STORE/<name>` via `skills_is_conforming` (abort on miss), and applies the hand-placed-wins precedence. `collect_skills` sets `SKILLS_LIST` from `skills_resolve` and `SKILLS_MOUNT=()`. In `botbrig`: add `skills` to the `for m in config agents mounts net skills` source loop; after `collect_mounts`, call `collect_skills`; add a dry-run plan line `echo "skills:        ${SKILLS_LIST:-(none)} -> /home/developer/.claude/skills (ro)"`.
 - [ ] **Step 4: Run to verify it passes** — `python3 ./tests/matrix.py` → all pass; `make lint` clean.
-- [ ] **Step 5: Commit** — `git add lib/skills.sh agentdev tests/matrix.py && git commit -m "feat(skills): resolve profile+include against the store, fail-closed"`
+- [ ] **Step 5: Commit** — `git add lib/skills.sh botbrig tests/matrix.py && git commit -m "feat(skills): resolve profile+include against the store, fail-closed"`
 
 ---
 
@@ -95,7 +95,7 @@
 
 **Files:**
 - Modify: `lib/skills.sh` (staging + mount)
-- Modify: `agentdev` (mount in argv; cleanup)
+- Modify: `botbrig` (mount in argv; cleanup)
 - Test: `tests/live.sh` (Tier B case)
 
 **Interfaces:**
@@ -104,9 +104,9 @@
 
 - [ ] **Step 1: Write the failing test** — in `tests/live.sh` add a case: a temp store with one skill (`demo/SKILL.md`), a config with `skills.include:["demo"]`, run `-- bash -lc 'test -f /home/developer/.claude/skills/demo/SKILL.md && (echo X > /home/developer/.claude/skills/demo/x 2>/dev/null && echo WRITABLE || echo READONLY)'`; assert output has `READONLY` and the SKILL.md is present.
 - [ ] **Step 2: Run to verify it fails** — `make test-live` (gated; where podman+image present) → the new case fails (no skills mount yet).
-- [ ] **Step 3: Implement** — extend `collect_skills` in `lib/skills.sh` so that when `DRY_RUN != yes` it creates a staging dir, copies each resolved skill's whole directory into it (hand-placed from the home, profile skills from the store; use `cp -a`; drop symlinks that are absolute or resolve outside the skill dir, emitting a `Note:`), registers `$AGENT_HOME/.claude/skills`, and sets `SKILLS_MOUNT=(-v "$staging:$AGENT_HOME/.claude/skills:ro")` and `SKILLS_STAGING=$staging`. In `agentdev`: insert `"${SKILLS_MOUNT[@]}"` into `PODMAN_ARGS` immediately after `"${HOME_MOUNTS[@]}"`, and add `rm -rf "${SKILLS_STAGING:-}"` to `cleanup_run`.
+- [ ] **Step 3: Implement** — extend `collect_skills` in `lib/skills.sh` so that when `DRY_RUN != yes` it creates a staging dir, copies each resolved skill's whole directory into it (hand-placed from the home, profile skills from the store; use `cp -a`; drop symlinks that are absolute or resolve outside the skill dir, emitting a `Note:`), registers `$AGENT_HOME/.claude/skills`, and sets `SKILLS_MOUNT=(-v "$staging:$AGENT_HOME/.claude/skills:ro")` and `SKILLS_STAGING=$staging`. In `botbrig`: insert `"${SKILLS_MOUNT[@]}"` into `PODMAN_ARGS` immediately after `"${HOME_MOUNTS[@]}"`, and add `rm -rf "${SKILLS_STAGING:-}"` to `cleanup_run`.
 - [ ] **Step 4: Run to verify it passes** — `make test-live` → the case passes; `make test` (offline) still green; `make lint` clean.
-- [ ] **Step 5: Commit** — `git add lib/skills.sh agentdev tests/live.sh && git commit -m "feat(skills): stage selected skills and mount read-only"`
+- [ ] **Step 5: Commit** — `git add lib/skills.sh botbrig tests/live.sh && git commit -m "feat(skills): stage selected skills and mount read-only"`
 
 ---
 

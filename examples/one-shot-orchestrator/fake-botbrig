@@ -1,6 +1,6 @@
 #!/bin/bash
-# fake-agentdev — a stand-in used ONLY by selftest.sh to exercise orchestrate.sh
-# without podman, an image, or the real agentdev.
+# fake-botbrig — a stand-in used ONLY by selftest.sh to exercise orchestrate.sh
+# without podman, an image, or the real botbrig.
 #
 # It mimics just enough of the one-shot contract: parse `-c <config>` and the
 # trailing `-- <cmd...>`, read the single read-write mount from the config, translate
@@ -19,7 +19,7 @@ while [[ $# -gt 0 ]]; do
     *)           shift ;;
   esac
 done
-[[ -n "$cfg" && ${#cmd[@]} -gt 0 ]] || { echo "fake-agentdev: bad args" >&2; exit 64; }
+[[ -n "$cfg" && ${#cmd[@]} -gt 0 ]] || { echo "fake-botbrig: bad args" >&2; exit 64; }
 
 # Read the single read_write pair from the config: { src(host), dest(container) }.
 read -r rwdir dest < <(python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["mounts"]["read_write"][0]; print(a["src"], a["dest"])' "$cfg")

@@ -5,8 +5,8 @@ Date: 2026-10-28. Status: approved (opt-in key, change #1 of the auth-simplifica
 ## Intent
 
 An operator who is already logged in to Claude Code on the host should be able to run
-claude inside an agentdev container — interactive or one-shot — without minting a token,
-writing a `.env`, or hand-seeding an agent home. agentdev does that work, not the caller.
+claude inside an botbrig container — interactive or one-shot — without minting a token,
+writing a `.env`, or hand-seeding an agent home. botbrig does that work, not the caller.
 
 Before this, a headless run had exactly two credential channels: a `.env`/`.envrc` in the
 workspace, or credentials the operator had already copied into `mounts.agent_folder`. A
@@ -57,17 +57,17 @@ does not fail mid-run.
 
 - **Ephemeral home.** The image ships `/home/developer/.claude` owned by `developer`, so
   the mount target's parent exists with the right owner.
-- **Persistent home (`mounts.agent_folder`).** agentdev already pre-creates
+- **Persistent home (`mounts.agent_folder`).** botbrig already pre-creates
   `agent_folder/.claude`. The host login is mounted over `.claude/.credentials.json` for the
   run. If the home holds its own credentials file, it is hidden for the run and left
   byte-identical — **the explicit `host_login: true` wins**. If the home had no credentials
-  file, the runtime creates an empty mount-point stub on the host; agentdev removes that
+  file, the runtime creates an empty mount-point stub on the host; botbrig removes that
   stub after the run (only if it is still empty), so the home is not littered and a later
   run without `host_login` does not see a bogus empty credentials file.
 
 ### Precedence with an API key
 
-agentdev does not arbitrate. A workspace `.env` that sets `ANTHROPIC_API_KEY` still loads
+botbrig does not arbitrate. A workspace `.env` that sets `ANTHROPIC_API_KEY` still loads
 as before, and claude's own precedence (an API key in the environment over the OAuth file)
 applies.
 
@@ -97,7 +97,7 @@ staging happens in dry-run), and the live source path never appears in any `-v`.
 
 - Copying `~/.claude.json` or anything else from the host home. Only the credentials file
   crosses; it is the minimum that authenticates.
-- macOS Keychain-stored logins. agentdev is Linux-first; on a host with no credentials
+- macOS Keychain-stored logins. botbrig is Linux-first; on a host with no credentials
   file the run fails closed with the message above.
 - An inline `-p` prompt and workspace-defaults-to-CWD (changes #2 and #3 of the proposal)
   — not in this change.
@@ -120,7 +120,7 @@ staging happens in dry-run), and the live source path never appears in any `-v`.
   terminal session. Access tokens are long relative to a one-shot run, so this is expected
   to be rare. Accepted and documented; not mitigated in this change.
 - **Litter.** The staging dir lives in `$TMPDIR` and is removed on exit; a SIGKILL of
-  agentdev leaves it behind (0700, operator-owned), the same accepted trade-off as the
+  botbrig leaves it behind (0700, operator-owned), the same accepted trade-off as the
   mcp and skills staging dirs.
 
 ## Tests

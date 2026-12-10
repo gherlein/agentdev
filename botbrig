@@ -1,5 +1,5 @@
 #!/bin/bash
-# agentdev - run a coding agent (Claude Code, omp, or pi) in an isolated container.
+# botbrig - run a coding agent (Claude Code, omp, or pi) in an isolated container.
 # One JSON config file defines the launch: the workspace, the network reach, the
 # folders mounted in, and — for a headless run — the agent and model. By default a
 # run is interactive (a shell you drive); add a one-shot block to run the agent
@@ -19,16 +19,16 @@ done
 
 usage() {
   cat <<'EOF'
-Usage: agentdev [--dry-run] [-c <config>] [--prompt <file>] [-- COMMAND...]
+Usage: botbrig [--dry-run] [-c <config>] [--prompt <file>] [-- COMMAND...]
 
-agentdev launches a coding agent in an isolated container. One JSON config file
+botbrig launches a coding agent in an isolated container. One JSON config file
 defines the whole run. By default the run is interactive (a shell); add a "one-shot"
 block (or pass --prompt) to run the agent headless on a prompt and exit.
 
 The config file is chosen in this order:
   1. -c / --config <path>
-  2. $AGENTDEV_CONFIG
-  3. ./agentdev-config.json
+  2. $BOTBRIG_CONFIG
+  3. ./botbrig-config.json
 It is validated fail-closed: an unknown key or invalid value aborts before launch.
 
 Options (the only ones):
@@ -74,7 +74,7 @@ ENTRYPOINT_CAPS=(CHOWN DAC_OVERRIDE FOWNER SETUID SETGID)
 privilege_args() {
   PRIV_ARGS=(--user 0)
   if [[ "$SUDO" == true ]]; then
-    PRIV_ARGS+=(-e AGENTDEV_SUDO=1)
+    PRIV_ARGS+=(-e BOTBRIG_SUDO=1)
     return 0
   fi
   PRIV_ARGS+=(--security-opt no-new-privileges --cap-drop all)
@@ -90,9 +90,9 @@ new_run_id() { printf '%s-%s\n' "$(date -u +%Y%m%dT%H%M%S)" "$(head -c4 /dev/ura
 lock_home() {
   local path="$1"
   mkdir -p "$path"
-  exec {HOME_LOCK_FD}>"$path/.agentdev.lock-file"
+  exec {HOME_LOCK_FD}>"$path/.botbrig.lock-file"
   if ! flock -n "$HOME_LOCK_FD"; then
-    echo "Error: agent home is already in use by another agentdev run: $path" >&2
+    echo "Error: agent home is already in use by another botbrig run: $path" >&2
     exit 1
   fi
 }
@@ -100,7 +100,7 @@ lock_home() {
 # assert_home_free PATH - refuse if a live container is already mounting this home.
 assert_home_free() {
   local path="$1" cid
-  cid=$(podman ps --filter "label=agentdev.home=$path" --format '{{.ID}}' 2>/dev/null | head -n1)
+  cid=$(podman ps --filter "label=botbrig.home=$path" --format '{{.ID}}' 2>/dev/null | head -n1)
   if [[ -n "$cid" ]]; then
     echo "Error: agent home is in use by a running container: $path" >&2
     echo "       container: $cid   (remove an orphan with: podman rm -f $cid)" >&2
@@ -130,7 +130,16 @@ launch() {
 
   load_config
   if [[ "$CONFIG_PRESENT" != yes ]]; then
-    echo "Error: no config file. Pass -c <path>, set \$AGENTDEV_CONFIG, or create ./agentdev-config.json." >&2
+    # botbrig was called agentdev until 2026-12; point old setups at the new names.
+    if [[ -f ./agentdev-config.json ]]; then
+      echo "Error: found ./agentdev-config.json. agentdev is now botbrig; rename it: mv agentdev-config.json botbrig-config.json" >&2
+      exit 1
+    fi
+    if [[ -n "${AGENTDEV_CONFIG:-}" ]]; then
+      echo "Error: \$AGENTDEV_CONFIG is set. agentdev is now botbrig; set \$BOTBRIG_CONFIG instead." >&2
+      exit 1
+    fi
+    echo "Error: no config file. Pass -c <path>, set \$BOTBRIG_CONFIG, or create ./botbrig-config.json." >&2
     echo "       See examples/ for ready-to-copy configs." >&2
     exit 1
   fi
@@ -175,7 +184,7 @@ launch() {
     [[ -f "$PROMPT_FILE" && -r "$PROMPT_FILE" ]] || { echo "Error: prompt file not found or unreadable: $PROMPT_FILE" >&2; exit 1; }
     PROMPT_FILE="$(realpath "$PROMPT_FILE")"
     assert_not_protected "$PROMPT_FILE" "prompt file"
-    PROMPT_MOUNT=(-v "$PROMPT_FILE:/home/developer/.agentdev-prompt:ro")
+    PROMPT_MOUNT=(-v "$PROMPT_FILE:/home/developer/.botbrig-prompt:ro")
     # The headless COMMAND is built after the mount plan, so it can carry the mcp flags
     # that collect_mcp computes (see below).
   fi
@@ -185,7 +194,7 @@ launch() {
   # Single-instance guard for a shared agent home.
   local NAME_LABEL=()
   if [[ -n "$MNT_AGENT_FOLDER" ]]; then
-    NAME_LABEL=(--name "agentdev-$(printf '%s' "$MNT_AGENT_FOLDER" | sha256sum | cut -c1-12)" --label "agentdev.home=$MNT_AGENT_FOLDER")
+    NAME_LABEL=(--name "botbrig-$(printf '%s' "$MNT_AGENT_FOLDER" | sha256sum | cut -c1-12)" --label "botbrig.home=$MNT_AGENT_FOLDER")
     if [[ "$DRY_RUN" != yes ]]; then
       lock_home "$MNT_AGENT_FOLDER"
       assert_home_free "$MNT_AGENT_FOLDER"
@@ -199,7 +208,7 @@ launch() {
     # Ignored dispositions are inherited by the podman children, so a Ctrl-C here cannot
     # abort teardown halfway and orphan sidecars and networks.
     trap '' INT TERM HUP
-    [[ -n "${SINK_NAME:-}" || -n "${HOSTRUN_STATE:-}" ]] && echo "agentdev: cleaning up..." >&2
+    [[ -n "${SINK_NAME:-}" || -n "${HOSTRUN_STATE:-}" ]] && echo "botbrig: cleaning up..." >&2
     teardown_network
     rm -f "${MOUNTS_TMPFILE:-}"
     rm -rf "${SKILLS_STAGING:-}"
@@ -224,14 +233,14 @@ launch() {
   # .env/.envrc, then run the agent headless on the prompt with any mcp flags spliced in.
   if [[ "$RUN_MODE" == one-shot ]]; then
     local envload='cd "$WORKSPACE" 2>/dev/null || true; if command -v direnv >/dev/null 2>&1 && [ -f .envrc ]; then direnv allow . >/dev/null 2>&1 || true; eval "$(direnv export bash 2>/dev/null)" || true; fi; if [ -f .env ]; then set -a; . ./.env; set +a; fi'
-    COMMAND=(bash -lc "$envload; $(agent_headless_cmd "$OS_AGENT" /home/developer/.agentdev-prompt "$MCP_FLAGS")")
+    COMMAND=(bash -lc "$envload; $(agent_headless_cmd "$OS_AGENT" /home/developer/.botbrig-prompt "$MCP_FLAGS")")
   fi
 
   # Interactive runs cannot have flags forced onto the claude the operator types, so the
   # mcp allowlist is advisory there: the files are staged read-only and the ready-made
-  # flags are exported as AGENTDEV_MCP_ARGS (network.mode is the real backstop).
+  # flags are exported as BOTBRIG_MCP_ARGS (network.mode is the real backstop).
   local MCP_ENV=()
-  [[ -n "$MCP_FLAGS" ]] && MCP_ENV=(-e "AGENTDEV_MCP_ARGS=$MCP_FLAGS")
+  [[ -n "$MCP_FLAGS" ]] && MCP_ENV=(-e "BOTBRIG_MCP_ARGS=$MCP_FLAGS")
 
   MOUNTS_TMPFILE="$(mktemp)"
   printf "%b" "$MOUNTS_CONTENT" > "$MOUNTS_TMPFILE"
@@ -276,21 +285,21 @@ launch() {
     -e "HOST_UID=$(id -u)" -e "HOST_GID=$(id -g)"
     -e "HOST_HOME=$HOME" -e "HOST_USER=$(id -un)"
     -e "WORKSPACE=/$DIR_NAME"
-    -e "AGENTDEV_WORKDIR=/$DIR_NAME"
+    -e "BOTBRIG_WORKDIR=/$DIR_NAME"
     -w "/$DIR_NAME"
     "$IMAGE"
   )
   if [[ ${#COMMAND[@]} -gt 0 ]]; then PODMAN_ARGS+=("${COMMAND[@]}"); else PODMAN_ARGS+=(bash); fi
 
   if [[ "$DRY_RUN" == yes ]]; then
-    echo "# agentdev --dry-run"
+    echo "# botbrig --dry-run"
     echo "config:        $JSON_CONFIG"
     echo "run mode:      $RUN_MODE"
     echo "workspace:     $WS_SOURCE -> /$DIR_NAME ($WS_MODE)   (enc: $ENC)"
     echo "image:         $IMAGE"
     if [[ "$RUN_MODE" == one-shot ]]; then
       echo "agent:         $OS_AGENT   model: ${OS_MODEL:-(agent default)}"
-      echo "prompt file:   $PROMPT_FILE -> /home/developer/.agentdev-prompt (ro); headless"
+      echo "prompt file:   $PROMPT_FILE -> /home/developer/.botbrig-prompt (ro); headless"
     else
       echo "agent:         (interactive; run claude/omp/pi inside the shell)"
     fi
@@ -348,7 +357,7 @@ launch() {
   fi
 
   if [[ "$RUN_MODE" == interactive ]] && mcp_wanted; then
-    echo "mcp: ${MCP_FILES_LIST:-deny-all} staged read-only at $MCP_DEST; run 'claude \$AGENTDEV_MCP_ARGS ...' to use the allowlist." >&2
+    echo "mcp: ${MCP_FILES_LIST:-deny-all} staged read-only at $MCP_DEST; run 'claude \$BOTBRIG_MCP_ARGS ...' to use the allowlist." >&2
   fi
 
   # Snapshot the files a writable mount could change that later run on the host, so the
@@ -358,8 +367,8 @@ launch() {
     python3 -I "$LIBDIR/hostrun.py" snapshot "$HOSTRUN_STATE" "${HOSTRUN_ROOTS[@]}"
   fi
 
-  # A signal to agentdev (timeout, kill, a wrapper's Ctrl-C) must stop the container. podman
-  # never sees agentdev's signal, so the agent would keep running and, still attached, pin the
+  # A signal to botbrig (timeout, kill, a wrapper's Ctrl-C) must stop the container. podman
+  # never sees botbrig's signal, so the agent would keep running and, still attached, pin the
   # allowlist network. podman therefore runs as a waited-on child (stdin passed explicitly,
   # since an async command's stdin is otherwise /dev/null), its container id goes to a
   # cidfile, and the handlers remove the container before the EXIT trap tears the rest down.
@@ -401,12 +410,12 @@ extract_config_flag() {
 }
 
 main() {
-  if [[ -n "${AGENTDEV_CONFIG:-}" ]]; then
-    JSON_CONFIG="$(expand_tilde "$AGENTDEV_CONFIG")"; JSON_CONFIG_EXPLICIT=yes
+  if [[ -n "${BOTBRIG_CONFIG:-}" ]]; then
+    JSON_CONFIG="$(expand_tilde "$BOTBRIG_CONFIG")"; JSON_CONFIG_EXPLICIT=yes
   else
-    JSON_CONFIG="./agentdev-config.json"; JSON_CONFIG_EXPLICIT=no
+    JSON_CONFIG="./botbrig-config.json"; JSON_CONFIG_EXPLICIT=no
   fi
-  extract_config_flag "$@"              # an explicit -c overrides $AGENTDEV_CONFIG
+  extract_config_flag "$@"              # an explicit -c overrides $BOTBRIG_CONFIG
   if [[ ${#CLEAN_ARGS[@]} -gt 0 ]]; then set -- "${CLEAN_ARGS[@]}"; else set --; fi
 
   case "${1:-}" in

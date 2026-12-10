@@ -11,7 +11,7 @@ behaves over time:
 They are related but distinct: memory is one of the things that *costs* context
 (a `CLAUDE.md` is loaded every session), but context also includes many things
 that never persist (tool schemas, the live conversation). This document covers
-both, then connects them to how **agentdev** profiles embody these concepts.
+both, then connects them to how **botbrig** profiles embody these concepts.
 
 > **If you only remember one thing:** the window is a budget. Facts that must
 > always be known go in `CLAUDE.md` (small, always resident); procedures go in
@@ -296,9 +296,9 @@ committed `CLAUDE.md`; your personal, machine-specific preferences belong in
 
 ---
 
-## Part 3 — How this maps to agentdev
+## Part 3 — How this maps to botbrig
 
-agentdev's premise is that **the agent's home is host folders you mount** — bound as
+botbrig's premise is that **the agent's home is host folders you mount** — bound as
 `/home/developer/.claude` and `/home/developer/.claude.json`, never the host's real
 `~/.claude`. Every context/memory lever above lives inside that mounted home, and the
 `mounts` keys decide how much of it persists.
@@ -312,7 +312,7 @@ agentdev's premise is that **the agent's home is host folders you mount** — bo
 | MCP config | `<agent_folder>/.claude.json` | `local`-scope servers are per-project inside the home |
 | Skills / plugins | `<agent_folder>/.claude/…` | Resident cost applies inside the container just as on the host |
 
-`<ENC>` is agentdev's deterministic encoding of the workspace mount name (`"-" + name`
+`<ENC>` is botbrig's deterministic encoding of the workspace mount name (`"-" + name`
 with `.` → `-`), matching Claude Code's own `projects/<dir>` naming so auto memory lands
 where the CLI expects it.
 
@@ -325,8 +325,8 @@ where the CLI expects it.
 | **`mounts.agent_folder`** (a kept folder) | persistent — config, history, and memory all live in the folder | A durable identity that accumulates over time |
 
 The important connection: `mounts.memory` points at the auto-memory directory from §2.2.
-So the agentdev memory folder and Claude Code's own auto memory are the same mechanism —
-agentdev just makes it a named, swappable, host-side folder you keep, fork, or discard
+So the botbrig memory folder and Claude Code's own auto memory are the same mechanism —
+botbrig just makes it a named, swappable, host-side folder you keep, fork, or discard
 independently of the (otherwise ephemeral) home.
 
 ### 3.3 Practical guidance

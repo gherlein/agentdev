@@ -2,7 +2,7 @@
 
 > **Historical (2026-10-25).** This was the "before" picture that drove the redesign, and it
 > has since been superseded twice. The current design is: one strict, fail-closed config file
-> (`-c` / `$AGENTDEV_CONFIG` / `./agentdev-config.json`); a run is interactive by default or
+> (`-c` / `$BOTBRIG_CONFIG` / `./botbrig-config.json`); a run is interactive by default or
 > headless via a `one-shot` block (`agent`, `model`, `prompt`); the agent's state is just host
 > folders you mount (`mounts.agent_folder`, with optional `history`/`memory` redirects);
 > credentials and model routing come from a `.env`/`.envrc` in the workspace (no `auth`/model
@@ -42,7 +42,7 @@ The goal also implies:
 | Goal | Status | Summary |
 |---|---|---|
 | G0 file is the whole truth | **Fails** | Values also come from layered config, env vars, and implicit defaults. Misspelled keys and unknown values are ignored without an error. |
-| G1 agent | **Not implemented** | `agent.name` is read and only written to `agentdev.meta.json`. Claude Code is hardcoded. |
+| G1 agent | **Not implemented** | `agent.name` is read and only written to `botbrig.meta.json`. Claude Code is hardcoded. |
 | G2 model | **Not implemented** | No key, flag, or env passthrough for model or endpoint |
 | G3 one-shot prompt | **CLI only** | `--prompt <file>` works, but no config key exists for it |
 | G4 mounts | **Partial** | Explicit ro/rw maps work. The workspace source is always `$PWD`, and several host mounts are added implicitly. |
@@ -51,9 +51,9 @@ The goal also implies:
 ```mermaid
 flowchart LR
     subgraph Sources["Where a launch's settings come from today"]
-        P["./agentdev-config.json<br/>or -c path"]
-        U["~/.agentdev/config.json<br/>(layered underneath)"]
-        E["env: ANTHROPIC_API_KEY,<br/>AGENTDEV_MOUNTS, SSH_AUTH_SOCK"]
+        P["./botbrig-config.json<br/>or -c path"]
+        U["~/.botbrig/config.json<br/>(layered underneath)"]
+        E["env: ANTHROPIC_API_KEY,<br/>BOTBRIG_MOUNTS, SSH_AUTH_SOCK"]
         C["CLI flags<br/>(--prompt is CLI-only)"]
         H["hardcoded:<br/>claude, $PWD workspace,<br/>/dev/bus/usb, host CA dir"]
     end
@@ -94,7 +94,7 @@ setting off.
 | `agent.name` | Any string is accepted and only recorded in meta |
 
 `network.mode`, `mounts.workspace`, `auth.mode`, and the mode are validated
-(`agentdev:258-263`, `agentdev:330`).
+(`botbrig:258-263`, `botbrig:330`).
 
 ### G0.3 Keys that are read but do nothing
 
@@ -102,39 +102,39 @@ setting off.
 |---|---|---|
 | `workspace.isolation` | `lib/config.sh:115` | None. `cow` / `patch-only` were never built. |
 | `template.strategy` | `lib/config.sh:105` | None. Only `copy` exists. |
-| `agent.name` | `lib/config.sh:91` | Written to `agentdev.meta.json` only |
+| `agent.name` | `lib/config.sh:91` | Written to `botbrig.meta.json` only |
 | `template.layers` (VISION example) | not read | None |
 
 ### G0.4 Settings come from outside the file
 
 | Source | Effect | Where |
 |---|---|---|
-| `~/.agentdev/config.json` | Fills in any key the project file omits. Its `mounts` maps are **added** to the project's. | `lib/config.sh:47-64`, `lib/mounts.sh:186-190` |
-| `AGENTDEV_MOUNTS` env var | Adds read-only mounts | `lib/mounts.sh:145-151` |
-| `ANTHROPIC_API_KEY` env var | Under `auth.mode=auto`, it decides the auth mode | `agentdev:270-279` |
-| `SSH_AUTH_SOCK` env var | Whatever socket it names is forwarded (default `sandbox.ssh=true`) | `agentdev:376-378` |
-| Launch directory (`$PWD`) | Always becomes the workspace | `agentdev:19`, `agentdev:412` |
+| `~/.botbrig/config.json` | Fills in any key the project file omits. Its `mounts` maps are **added** to the project's. | `lib/config.sh:47-64`, `lib/mounts.sh:186-190` |
+| `BOTBRIG_MOUNTS` env var | Adds read-only mounts | `lib/mounts.sh:145-151` |
+| `ANTHROPIC_API_KEY` env var | Under `auth.mode=auto`, it decides the auth mode | `botbrig:270-279` |
+| `SSH_AUTH_SOCK` env var | Whatever socket it names is forwarded (default `sandbox.ssh=true`) | `botbrig:376-378` |
+| Launch directory (`$PWD`) | Always becomes the workspace | `botbrig:19`, `botbrig:412` |
 
 A config file copied to another machine or user can therefore produce a different
 container.
 
 ### G0.5 Relative paths resolve against `$PWD`, not the config file
 
-`-c some/dir/agentdev-config.json` with `"./ref": "/ref"` resolves `./ref` against the
+`-c some/dir/botbrig-config.json` with `"./ref": "/ref"` resolves `./ref` against the
 launch directory (`lib/mounts.sh:46-50`). The same is true of `template.source`. The
 file's meaning depends on where you run it from.
 
 ## G1: agent selection is not implemented
 
 - `agent.name` defaults to `claude` and is only used in `write_meta` (`lib/meta.sh:35`).
-- The home mounts are hardcoded to `.claude` + `.claude.json` (`agentdev:358-361`).
+- The home mounts are hardcoded to `.claude` + `.claude.json` (`botbrig:358-361`).
   DESIGN.md §10 said they come from a per-agent table. They do not.
 - The `--prompt` command is hardcoded: `claude --dangerously-skip-permissions -p ...`
-  (`agentdev:181`).
+  (`botbrig:181`).
 - Seeding, auth, trust, memory encoding, and `inherit-credentials` are all specific to
   Claude Code.
 - The image ships `opencode` and `omp`. You can run them by hand inside the shell, but
-  agentdev does not manage their homes, auth, or prompts.
+  botbrig does not manage their homes, auth, or prompts.
 
 ## G2: model selection is not implemented
 
@@ -154,7 +154,7 @@ is whatever Claude Code defaults to for the logged-in account. You can set
 ## G3: the one-shot prompt is CLI-only
 
 `--prompt <file>` works well. The file is mounted read-only and stdin is closed
-(`agentdev:172-182`). But it has no config key, so a config file cannot describe a
+(`botbrig:172-182`). But it has no config key, so a config file cannot describe a
 one-shot run.
 
 The prompt path also hardcodes `--dangerously-skip-permissions`. That overrides
@@ -181,7 +181,7 @@ Gaps:
 | Config mounts are merged across files | The user config's maps are added to the project's |
 | `~` only | Sources expand `~` but not `$VAR`. The user guide said otherwise. |
 
-The profile mounts (`~/.claude`, `~/.claude.json`, the memory store) are agentdev's own
+The profile mounts (`~/.claude`, `~/.claude.json`, the memory store) are botbrig's own
 and are expected. The rest of the list above is not visible in the config.
 
 ## G5: network is mostly met
@@ -196,7 +196,7 @@ Gaps and caveats:
 
 - The default is full internet. A config that omits `network` gets full access.
 - Under `allowlist`, the model endpoint is not added automatically. Only `--eval` adds
-  `api.anthropic.com`, and only when the list is empty (`agentdev:255`).
+  `api.anthropic.com`, and only when the list is empty (`botbrig:255`).
 - The SSH agent socket is still forwarded under `allowlist`/`none` unless `sandbox.ssh=false`.
   It is a host channel, not a network one, but it is outside the network policy.
 
@@ -219,7 +219,7 @@ behavior.
 
 ```json
 {
-  "agent":   { "name": "claude", "image": "ghcr.io/gherlein/agentdev@sha256:...",
+  "agent":   { "name": "claude", "image": "ghcr.io/gherlein/botbrig@sha256:...",
                "model": "claude-opus-5-5", "endpoint": "https://api.anthropic.com" },
   "prompt":  { "file": "./task.md" },
   "mounts":  {
@@ -237,7 +237,7 @@ Required behavior changes to go with it:
 1. **Strict schema.** Reject unknown keys, wrong types, and unknown enum values before
    launch. Fail closed with the key path in the message.
 2. **Paths relative to the config file**, not `$PWD`.
-3. **No hidden inputs.** Either drop the user-config layering and `AGENTDEV_MOUNTS`, or
+3. **No hidden inputs.** Either drop the user-config layering and `BOTBRIG_MOUNTS`, or
    make `--dry-run` show which file supplied each value. Make SSH, USB, and CA
    passthrough explicit keys that default to off.
 4. **Per-agent table** for home paths, prompt command, model flag, and auth env, so
@@ -251,7 +251,7 @@ Required behavior changes to go with it:
 
 1. **Model:** does "model" mean the model ID, the endpoint/provider, or both?
 2. **Prompt:** in the config, a file path only (matching `--prompt`), inline text, or both?
-3. **Layering:** keep `~/.agentdev/config.json` as a fallback layer, or make the project
+3. **Layering:** keep `~/.botbrig/config.json` as a fallback layer, or make the project
    file self-contained?
 4. **CLI overrides:** keep every flag as an override, or keep only per-run actions
    (`--dry-run`, `--reseed`) so the file remains the whole truth?

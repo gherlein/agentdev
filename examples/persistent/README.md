@@ -8,7 +8,7 @@ analysis.
 
 ```text
 persistent/
-├── agentdev-config.json      the launch: workspace and the three mounts
+├── botbrig-config.json      the launch: workspace and the three mounts
 ├── home/                     what the agent sees as ~ (mounted at /home/developer)
 │   └── .claude/
 │       ├── CLAUDE.md         instructions for every session of this profile
@@ -21,17 +21,17 @@ persistent/
 
 ```bash
 cd examples/persistent
-agentdev --dry-run     # inspect the plan
-agentdev               # interactive; run `claude` inside
+botbrig --dry-run     # inspect the plan
+botbrig               # interactive; run `claude` inside
 ```
 
 A persistent profile belongs somewhere of your own, not in a checkout. Copy it, then point
 `workspace.source` at your project (absolute, `~/…`, or relative to this folder):
 
 ```bash
-cp -r examples/persistent ~/.agentdev/profiles/myproject
-# edit ~/.agentdev/profiles/myproject/agentdev-config.json: "source": "~/src/my-project"
-agentdev -c ~/.agentdev/profiles/myproject/agentdev-config.json
+cp -r examples/persistent ~/.botbrig/profiles/myproject
+# edit ~/.botbrig/profiles/myproject/botbrig-config.json: "source": "~/src/my-project"
+botbrig -c ~/.botbrig/profiles/myproject/botbrig-config.json
 ```
 
 Every path in the config is relative to the config file, so the copied profile keeps working

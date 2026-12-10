@@ -1,17 +1,17 @@
-# agentdev — Vision
+# botbrig — Vision
 
 > An isolated, containerized environment for running coding agents where **one JSON config
 > file defines the entire launch**, and where the agent's on-disk state is nothing more than
 > **host folders you mount in** — yours to seed, keep, wipe, or analyze with ordinary tools.
 > Run it as an **interactive** shell you drive yourself, or add a **one-shot** block and let
-> agentdev run the agent headless on a prompt and exit.
+> botbrig run the agent headless on a prompt and exit.
 
 **The design goal, in one line:** reading the config file tells you exactly what the container
 gets — the workspace, the network reach, the folders mounted in, and (for a headless run) the
 agent and model. Nothing important comes from outside the file, and nothing in the file is
 silently ignored.
 
-**Claude Code is the primary agent; `omp` (oh-my-pi) and `pi` also ship.** agentdev is
+**Claude Code is the primary agent; `omp` (oh-my-pi) and `pi` also ship.** botbrig is
 agent-agnostic by design — the home is just "the home dir(s) for *this* agent."
 
 ---
@@ -33,7 +33,7 @@ right for "I am me, working on my project," and wrong for several things we incr
   close the quieter ways out: host keys, a writable project the host later runs, privilege
   inside the container, and mounts that expose the operator's own credentials.
 
-`agentdev` is **built fresh and stands alone**: its own container image, entrypoint, and mount
+`botbrig` is **built fresh and stands alone**: its own container image, entrypoint, and mount
 library, depending on nothing but `podman` and `python3`. It adopts the hardening localdev
 proved out — a non-root user, `--userns=keep-id` ownership mapping, external mounts, TLS trust
 and SSH-agent passthrough — implements all of it itself, and hardens the defaults beyond it
@@ -43,12 +43,12 @@ and SSH-agent passthrough — implements all of it itself, and hardens the defau
 
 ## 2. Two ways to run: interactive or one-shot
 
-A run is **interactive** by default: agentdev builds the container and drops you into a shell,
+A run is **interactive** by default: botbrig builds the container and drops you into a shell,
 where you run the agent (`claude`, `omp`, `pi`) and pick the model yourself.
 
-Add a **`one-shot`** block and agentdev runs the agent itself, headless, on a prompt file, then
+Add a **`one-shot`** block and botbrig runs the agent itself, headless, on a prompt file, then
 exits. The **agent** and **model** live only in `one-shot`, because that is the only mode where
-agentdev launches the agent — in interactive mode the human is in control.
+botbrig launches the agent — in interactive mode the human is in control.
 
 That split is the spine of the design. Everything else — workspace, network, mounts — is shared
 setup that applies either way.
@@ -58,30 +58,30 @@ setup that applies either way.
 ## 3. The home is just folders you mount
 
 Everything a coding agent keeps lives under a well-known home: `~/.claude` (+ `~/.claude.json`),
-`~/.omp`, `~/.pi`. agentdev never bind-mounts your *real* home. Instead:
+`~/.omp`, `~/.pi`. botbrig never bind-mounts your *real* home. Instead:
 
 - **Clean room** — mount **empty** folders (or mount nothing): history and memory start fresh
   and the container's own copies are discarded on exit.
 - **Persist** — point `mounts.agent_folder` at a host directory you keep, and the agent's home
   lives there across runs. It is a **plain folder you own** — `cp` to fork, `tar` to move, `git`
-  to version, `rm` to wipe. agentdev runs no version control and offers no management
+  to version, `rm` to wipe. botbrig runs no version control and offers no management
   subcommands.
 - **Split history and memory out** — optionally set `mounts.history` and/or `mounts.memory` to
-  separate host folders. agentdev knows the exact place each belongs under that agent's home and
+  separate host folders. botbrig knows the exact place each belongs under that agent's home and
   mounts it there. This lets you reuse one `agent_folder` for config while keeping *each run's*
   history or memory in its own folder for later analysis. Omit them and that data stays in
   `agent_folder`, or — if `agent_folder` is omitted too — on the ephemeral container filesystem,
   lost on exit.
 
 Because the container workspace is a fixed, single-segment path, the per-agent location of
-history and memory is deterministic, so agentdev can mount a host folder at exactly the right
+history and memory is deterministic, so botbrig can mount a host folder at exactly the right
 place inside an otherwise-fresh home.
 
 ---
 
 ## 4. Environment and credentials come from a file, not the config
 
-**agentdev forwards no credentials through the config.** Everything the agent needs —
+**botbrig forwards no credentials through the config.** Everything the agent needs —
 `ANTHROPIC_API_KEY`, `AWS_*`, a gateway `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, and any
 other model routing — comes from a **`.env` or `.envrc` in the workspace launch folder**. An
 interactive shell loads it via `direnv`; a one-shot run sources it before invoking the agent.
@@ -107,7 +107,7 @@ something a run gets by leaving a key out.
   an opt-in per-URL MITM tier (`network.mitm`). When `network.log` is set, every egress attempt
   is recorded for an auditable answer to "where did this agent talk to?"
 
-Because model routing lives in `.env`, agentdev does not derive the model endpoint itself: under
+Because model routing lives in `.env`, botbrig does not derive the model endpoint itself: under
 `allowlist` you add your model's host (e.g. `api.anthropic.com`) to `network.allow`. The shipped
 templates and examples use `allowlist` with only the model host. Filtering is by host name, so
 every allowed host is also a place data can be sent; keep the list short.
@@ -117,7 +117,7 @@ every allowed host is also a place data can be sent; keep the list short.
 ## 5a. Secure defaults: the ways out besides the network
 
 A hijacked agent (a prompt injection in a repo, an issue, a web page) does not need a kernel
-exploit to hurt the operator; it uses whatever the run hands it. agentdev's defaults hand it as
+exploit to hurt the operator; it uses whatever the run hands it. botbrig's defaults hand it as
 little as possible, and each opening is a key the config names.
 
 - **SSH is off** (`workspace.ssh: false`). Turned on, the run gets the ssh-agent socket and
@@ -140,7 +140,7 @@ little as possible, and each opening is a key the config names.
   `git config`, `git remote add` and `git push -u` tracking writes fail by design.
 - **A host-run review after every run.** Other files in a writable mount also run on the host
   later: Makefiles, `*.mk`, `package.json`, `.envrc`/`.env`, CI workflows, `.vscode`, husky
-  hooks, any executable. agentdev snapshots them before the container starts and, after it exits,
+  hooks, any executable. botbrig snapshots them before the container starts and, after it exits,
   lists what was added, removed, modified, or newly made executable, so the operator reviews them
   before running anything on the host.
 - **An untrusted preset** (`examples/untrusted/`): `allowlist` with only the model host plus an
@@ -156,7 +156,7 @@ is evaluated separately and is not part of the default.
 
 ## 6. Agents: Claude first, then the rest
 
-`one-shot.agent` is a **short name** — `claude`, `omp`, or `pi` — that agentdev maps to the
+`one-shot.agent` is a **short name** — `claude`, `omp`, or `pi` — that botbrig maps to the
 executable inside the container. You never write a container path. The agents differ in how they
 store state, so which of `mounts.history` / `mounts.memory` applies varies: Claude has both as
 separable folders (`projects/<workspace>/` and `…/memory/`); `omp` has a separable memory folder
@@ -180,10 +180,10 @@ Everything is one JSON file. **Reading it tells you the whole run.**
 ### Where the file comes from
 
 1. **`-c` / `--config <path>`** on the command line.
-2. else **`$AGENTDEV_CONFIG`** from the environment.
-3. else **`./agentdev-config.json`** in the current directory.
+2. else **`$BOTBRIG_CONFIG`** from the environment.
+3. else **`./botbrig-config.json`** in the current directory.
 
-If none exists, agentdev refuses to launch. There is **no user-config layer** and **no
+If none exists, botbrig refuses to launch. There is **no user-config layer** and **no
 environment-variable mount input**: a key the file omits takes its built-in default, and nothing
 else. The one key with no default is `network.mode` (section 5). Relative paths resolve against the **directory that holds the file**.
 
@@ -206,7 +206,7 @@ security setting can never be silently disabled by a typo. Keys beginning with `
 
 ```jsonc
 {
-  "image": "ghcr.io/gherlein/agentdev:latest",
+  "image": "ghcr.io/gherlein/botbrig:latest",
 
   "workspace": {
     "source": ".",            // host folder mounted at /<mount>
@@ -222,11 +222,11 @@ security setting can never be silently disabled by a typo. Keys beginning with `
   "sudo": false,              // true: passwordless sudo + default capabilities (default false: hardened)
 
   "mounts": {
-    "agent_folder": "~/.agentdev/homes/myproject",                  // host dir mounted as the agent's home (omit = ephemeral)
+    "agent_folder": "~/.botbrig/homes/myproject",                  // host dir mounted as the agent's home (omit = ephemeral)
     "read_only":  [ { "src": "~/ref", "dest": "/ref" } ],           // { src, dest } folder pairs
     "read_write": [ { "src": "~/out", "dest": "/out" } ],
-    "history": "~/.agentdev/myproject/history",                     // optional: redirect this run's history to a separate host folder
-    "memory":  "~/.agentdev/myproject/memory",                     // optional: redirect this run's memory
+    "history": "~/.botbrig/myproject/history",                     // optional: redirect this run's history to a separate host folder
+    "memory":  "~/.botbrig/myproject/memory",                     // optional: redirect this run's memory
     "tty_devices": ["/dev/ttyUSB0"]                                 // serial/tty devices (/dev/ttyX)
   },
 
@@ -247,12 +247,12 @@ security setting can never be silently disabled by a typo. Keys beginning with `
 - F1. Launch a container with a workspace folder (`workspace.source`) mounted at `/<mount>`
   (default basename), read-write or read-only.
 - F2. **Interactive by default** — a shell in which the human runs the agent.
-- F3. **One-shot** (`one-shot` present) — agentdev runs the named agent headless on a prompt,
+- F3. **One-shot** (`one-shot` present) — botbrig runs the named agent headless on a prompt,
   then exits.
 - F4. Mount a host directory as the agent's home (`mounts.agent_folder`); omit for an ephemeral
   home discarded on exit.
 - F5. Optionally redirect this run's **history** and/or **memory** to separate host folders
-  (`mounts.history` / `mounts.memory`), mounted at the agent-specific location agentdev knows.
+  (`mounts.history` / `mounts.memory`), mounted at the agent-specific location botbrig knows.
 - F6. **One JSON config file declares the whole launch**, validated **fail-closed** (unknown keys
   and invalid values abort before the container starts).
 - F7. **Select the agent and model** in `one-shot`: `agent` (a short name mapped to the
@@ -266,8 +266,8 @@ security setting can never be silently disabled by a typo. Keys beginning with `
 - F11. **Network:** `off` | `none` | `allowlist` with egress logging and an optional per-URL
   MITM tier. `network.mode` is required; a config without it is refused.
 - F12. **Minimal CLI:** `--dry-run`, `-c`/`--config`, `--prompt`, `-- COMMAND`;
-  `-c`/`$AGENTDEV_CONFIG`/`./agentdev-config.json` selects the file.
-- F13. Provide, in agentdev's own image and launcher, the configured mounts, SSH-agent forwarding
+  `-c`/`$BOTBRIG_CONFIG`/`./botbrig-config.json` selects the file.
+- F13. Provide, in botbrig's own image and launcher, the configured mounts, SSH-agent forwarding
   (socket and `known_hosts` only), TLS passthrough, USB/tty passthrough, and UID/GID ownership
   mapping. SSH and USB are off unless the config turns them on.
 - F14. **Privileges:** hardened by default (no sudo, `no-new-privileges`, only the entrypoint's

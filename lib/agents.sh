@@ -1,5 +1,5 @@
 #!/bin/bash
-# agents.sh - the per-agent table. agentdev maps a short agent name (claude|omp|pi)
+# agents.sh - the per-agent table. botbrig maps a short agent name (claude|omp|pi)
 # to its in-container executable, its home dir(s), where history and memory live
 # under that home, its model environment variable, and its headless-prompt command.
 #
@@ -53,7 +53,7 @@ agent_model_env() {
 # agent_headless_cmd NAME PROMPT_PATH [EXTRA_FLAGS] -> the in-container command that
 # runs the agent once on the prompt file, then exits. The prompt is read via command
 # substitution and stdin is closed so a headless run never blocks on a TTY. EXTRA_FLAGS
-# (container-side, agentdev-controlled: the mcp --strict-mcp-config/--mcp-config string)
+# (container-side, botbrig-controlled: the mcp --strict-mcp-config/--mcp-config string)
 # is spliced in for claude only; omp/pi have no such surface.
 agent_headless_cmd() {
   local extra="${3:+$3 }"

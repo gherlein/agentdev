@@ -1,12 +1,12 @@
-# agentdev — task runner. agentdev itself is bash (nothing to compile); these
+# botbrig — task runner. botbrig itself is bash (nothing to compile); these
 # targets build the container image, run tests, lint, and install the launcher.
 
-IMAGE      ?= ghcr.io/gherlein/agentdev:latest
+IMAGE      ?= ghcr.io/gherlein/botbrig:latest
 GO_VERSION ?= latest
 PREFIX     ?= $(HOME)/.local
 BINDIR     := $(PREFIX)/bin
 
-SHELLS  := agentdev $(wildcard lib/*.sh) image/entrypoint.sh scripts/release.sh scripts/install-skills.sh tests/smoke.sh tests/live.sh tests/live-agent.sh tests/live-containment.sh tests/cleanup.sh
+SHELLS  := botbrig $(wildcard lib/*.sh) image/entrypoint.sh scripts/release.sh scripts/install-skills.sh scripts/push-image.sh tests/smoke.sh tests/live.sh tests/live-agent.sh tests/live-containment.sh tests/cleanup.sh
 PYFILES := lib/jsoncfg.py image/proxy.py image/sink.py tests/matrix.py tests/test_proxy.py tests/test_sink.py lib/hostrun.py tests/test_hostrun.py
 
 .DEFAULT_GOAL := help
@@ -21,8 +21,8 @@ build: ## Build the container image (IMAGE, GO_VERSION overridable)
 	  -t $(IMAGE) -f image/Containerfile image/
 
 .PHONY: push
-push: ## Push IMAGE to its registry (run `podman login ghcr.io` first)
-	podman push $(IMAGE)
+push: ## Push IMAGE to its registry (loads GHCR_TOKEN from ~/.secrets/ghcr.env via sops; else uses your podman login)
+	./scripts/push-image.sh $(IMAGE)
 
 .PHONY: digest
 digest: ## Print IMAGE's pin-by-digest reference (set it as the default IMAGE)
@@ -64,16 +64,17 @@ lint: ## Syntax-check shell + python (uses shellcheck if installed)
 .PHONY: install
 install: ## Symlink the launcher into PREFIX/bin (default ~/.local/bin)
 	@mkdir -p "$(BINDIR)"
-	ln -sfn "$(CURDIR)/agentdev" "$(BINDIR)/agentdev"
-	@echo "linked $(BINDIR)/agentdev -> $(CURDIR)/agentdev"
+	ln -sfn "$(CURDIR)/botbrig" "$(BINDIR)/botbrig"
+	@echo "linked $(BINDIR)/botbrig -> $(CURDIR)/botbrig"
 
 .PHONY: install-skills
-install-skills: ## Copy skills/ into the sm store (SKILLS_DIR, else $$SM_DEFAULT_STORE_DIR, else ~/skills); FORCE=1 replaces; then run `sm sync`
-	FORCE=$(FORCE) ./scripts/install-skills.sh $(SKILLS_DIR)
+install-skills: ## Copy skills/ into an sm source folder (SKILLS_DIR=<dir> required); FORCE=1 replaces; then run `sm sync`
+	@test -n "$(SKILLS_DIR)" || { echo "usage: make install-skills SKILLS_DIR=<dir>  (a folder in sm's sources)"; exit 1; }
+	FORCE=$(FORCE) ./scripts/install-skills.sh "$(SKILLS_DIR)"
 
 .PHONY: uninstall
 uninstall: ## Remove the symlink from PREFIX/bin
-	rm -f "$(BINDIR)/agentdev"
+	rm -f "$(BINDIR)/botbrig"
 
 .PHONY: release
 release: ## Tag vVERSION and push the formula to the Homebrew tap (VERSION=X.Y.Z; runs under withgh). Prompts before pushing.

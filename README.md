@@ -1,29 +1,38 @@
-# agentdev
+# botbrig
 
 Run a coding agent in an isolated container where **one JSON config file defines the entire
-launch**. By default a run is **interactive** — agentdev drops you into a shell and *you* run
-the agent (`claude`, `omp`, `pi` supported out of the box). Add a **`one-shot`** block to the config and agentdev runs the
+launch**. By default a run is **interactive** — botbrig drops you into a shell and *you* run
+the agent (`claude`, `omp`, `pi` supported out of the box). Add a **`one-shot`** block to the config and botbrig runs the
 agent itself, headless, on a prompt, then exits.
+
+> **botbrig was called agentdev until December 2026.** The old name was already taken on
+> GitHub, so it was renamed. A brig is a ship's jail: the bot is held there for a run and let
+> out when it ends. Nothing about how it works changed, only the names: the command is
+> `botbrig`, the config is `botbrig-config.json` (`$BOTBRIG_CONFIG`), agent homes default to
+> `~/.botbrig/`, and the image is `ghcr.io/gherlein/botbrig`. To move an existing setup, rename
+> your config files, `mv ~/.agentdev ~/.botbrig` and `~/.config/agentdev ~/.config/botbrig`,
+> and update any `~/.agentdev` paths inside your configs. botbrig stops with a message naming
+> the fix if it finds an old `agentdev-config.json` or `$AGENTDEV_CONFIG`.
 
 The agent's **home** is just host folders you mount in (`mounts.agent_folder` and
 `mounts.read_write`) — never your real `~/.claude` unless you point it there. For a **clean
 room**, mount **empty** folders so history starts fresh; to **persist** what the agent learned
 and did across runs, add its **memory** folder and its **project (transcript)** folders to
 `mounts.read_write`. They're plain directories you own — `cp`, `rm`, `tar`, `git` them — and
-agentdev never versions them or hides them behind management subcommands. We ship example
+botbrig never versions them or hides them behind management subcommands. We ship example
 configs for the common setups.
 
-> **Claude Code is the primary agent; `omp` (oh-my-pi) and `pi` also ship.** agentdev is
+> **Claude Code is the primary agent; `omp` (oh-my-pi) and `pi` also ship.** botbrig is
 > agent-agnostic by design — the home is just "the home dir(s) for *this* agent." See
 > [`VISION.md`](./VISION.md) and [`DESIGN.md`](./DESIGN.md).
 
-agentdev is **self-contained**: it ships its own container image, entrypoint, and mount
+botbrig is **self-contained**: it ships its own container image, entrypoint, and mount
 library, and depends on nothing but `podman` and `python3`.
 
 ## How an agent home works
 
 An agent looks for its config in fixed places in its home: `~/.claude`, `~/.pi`, `~/.omp`. To
-give it a different config, agentdev does not change the agent; it changes what is *at* those
+give it a different config, botbrig does not change the agent; it changes what is *at* those
 places inside the container. You can keep as many configs (profiles) on the host as you like,
 and each run sees one of them as if it were your normal setup.
 
@@ -47,7 +56,7 @@ What makes that work:
 
 1. **A profile folder on the host, laid out like a home.** `mounts.agent_folder` is a folder
    holding the agent's dotfiles exactly as they would sit in `~`. Keep one per profile.
-2. **A list of what each agent keeps in its home.** agentdev has one small table
+2. **A list of what each agent keeps in its home.** botbrig has one small table
    (`lib/agents.sh`): claude keeps `.claude/` and `.claude.json`; pi keeps `.pi/`; omp keeps
    `.omp/`.
 3. **Bind mounts onto the container's home.** Each of those items is mounted read-write from the
@@ -78,12 +87,12 @@ folder, so a profile can carry its own home next to its config and be copied any
 
 ```text
 review/
-├── agentdev-config.json     "workspace": { "source": "~/src/my-project" }, "mounts": { "agent_folder": "./home" }
+├── botbrig-config.json     "workspace": { "source": "~/src/my-project" }, "mounts": { "agent_folder": "./home" }
 └── home/
     └── .claude/CLAUDE.md, settings.json, skills/ ...
 ```
 
-`agentdev -c review/agentdev-config.json` runs it. A profile's own content is a few KB, so keeping
+`botbrig -c review/botbrig-config.json` runs it. A profile's own content is a few KB, so keeping
 one folder per profile duplicates almost nothing; share skills with the `skills` key or `sm` in
 copy mode (a symlink to a store outside the home does not resolve inside the container). See
 [`examples/isolated`](./examples/isolated) and [`examples/persistent`](./examples/persistent).
@@ -99,7 +108,7 @@ copy mode (a symlink to a store outside the home does not resolve inside the con
 
 ### Why podman (and why rootless)
 
-agentdev's core promise is that the agent's home and your workspace are **plain folders you
+botbrig's core promise is that the agent's home and your workspace are **plain folders you
 own** — seed, `cp`, `git`, or `rm` them with no special tooling. That only holds if the files
 the agent writes come out owned by *you*, not `root`. Rootless podman is what delivers it:
 
@@ -122,16 +131,16 @@ See [Prerequisites](#prerequisites) for requirements (Linux + rootless podman).
 ```bash
 brew tap gherlein/tap
 brew trust gherlein/tap          # a tap must be trusted before its formulae load
-brew install agentdev
+brew install botbrig
 ```
 
 Homebrew installs the launcher and `podman`; the container image is pulled from ghcr.io on
-first launch. Upgrade/remove with `brew upgrade agentdev` / `brew uninstall agentdev`.
+first launch. Upgrade/remove with `brew upgrade botbrig` / `brew uninstall botbrig`.
 
 ### Install from the repo
 
 ```bash
-git clone https://github.com/gherlein/agentdev ~/src/agentdev && cd ~/src/agentdev
+git clone https://github.com/gherlein/botbrig ~/src/botbrig && cd ~/src/botbrig
 make build                       # build the container image once
 make install                     # symlink the launcher into ~/.local/bin
 ```
@@ -144,10 +153,10 @@ every target; `make uninstall` removes the symlink.
 
 ```bash
 cd ~/src/my-project
-cp -r ~/src/agentdev/templates/claude ./agentdev && cp agentdev/agentdev-config.json .
+cp -r ~/src/botbrig/templates/claude ./botbrig && cp botbrig/botbrig-config.json .
 <edit config>
-agentdev --dry-run          # print the settled plan 
-agentdev                    # no one-shot block -> a shell; run `claude` inside
+botbrig --dry-run          # print the settled plan 
+botbrig                    # no one-shot block -> a shell; run `claude` inside
 ```
 
 The templates reach only the model API (`network.mode: "allowlist"` with `api.anthropic.com`).
@@ -159,7 +168,7 @@ The command line is tiny — the config file carries everything:
 
 | Flag | Effect |
 |---|---|
-| `-c`, `--config <path>` | optionally select the config file (else `$AGENTDEV_CONFIG`, else `./agentdev-config.json`) |
+| `-c`, `--config <path>` | optionally select the config file (else `$BOTBRIG_CONFIG`, else `./botbrig-config.json`) |
 | `--dry-run` | print the settled plan and the `podman` command, then exit — launch nothing |
 | `--prompt <file>` | run one-shot on this prompt file (sets/overrides `one-shot.prompt`) |
 
@@ -172,12 +181,12 @@ type, or bad value aborts before the container starts and names the offender. Re
 resolve against the **config file's directory**. Keys beginning with `//` are comments.
 
 A config declares the shared container setup. By default that's an **interactive** run — you
-get a shell and run the agent yourself. Add a `one-shot` block to make agentdev run the agent
+get a shell and run the agent yourself. Add a `one-shot` block to make botbrig run the agent
 itself, headless, then exit. Here's a whole file; each block is explained below it.
 
 ```jsonc
 {
-  "image": "ghcr.io/gherlein/agentdev:latest",   // container image (pin by digest for reproducibility)
+  "image": "ghcr.io/gherlein/botbrig:latest",   // container image (pin by digest for reproducibility)
 
   "workspace": {
     "source": ".",                 // host folder to mount
@@ -195,27 +204,27 @@ itself, headless, then exit. Here's a whole file; each block is explained below 
   "sudo": false,                                                          // true: passwordless sudo inside (default: hardened, no sudo)
 
   "mounts": {
-    "agent_folder": "~/.agentdev/homes/myproject",                        // host dir mounted as the agent's home (omit = ephemeral)
+    "agent_folder": "~/.botbrig/homes/myproject",                        // host dir mounted as the agent's home (omit = ephemeral)
     "read_only":  [ { "src": "~/ref/standards", "dest": "/standards" } ], // folder pairs, bind-mounted read-only
     "read_write": [ { "src": "~/out/shared",    "dest": "/shared" } ],    // folder pairs, bind-mounted read-write
-    "history": "~/.agentdev/myproj/history",                              // optional: send THIS session's history to a separate host folder (agentdev knows where it lands in the home)
-    "memory":  "~/.agentdev/myproj/memory",                              // optional: send THIS session's memory to a separate host folder
+    "history": "~/.botbrig/myproj/history",                              // optional: send THIS session's history to a separate host folder (botbrig knows where it lands in the home)
+    "memory":  "~/.botbrig/myproj/memory",                              // optional: send THIS session's memory to a separate host folder
     "tty_devices": ["/dev/ttyUSB0"]                                       // serial/tty devices to pass through (/dev/ttyX)
   },
 
   "skills": {                                                             // a read-only bundle from the shared store (omit for none)
     "store":   "~/.local/share/skills",                                  // the shared, flat skills store (default: XDG data home)
-    "profile": "backend",                                                // a named bundle: $XDG_CONFIG_HOME/agentdev/profiles/backend
+    "profile": "backend",                                                // a named bundle: $XDG_CONFIG_HOME/botbrig/profiles/backend
     "include": ["git-ops", "documentation"]                              // extra skills by name (composes with the profile)
   },
 
-  "mcp": ["~/.config/agentdev/mcp/codebase-memory.json"],                 // a strict allowlist of MCP config files (omit to inherit the home; [] = no servers)
+  "mcp": ["~/.config/botbrig/mcp/codebase-memory.json"],                 // a strict allowlist of MCP config files (omit to inherit the home; [] = no servers)
 
   "host_login": true,                                                     // stage a per-run copy of your host claude login (claude only; default false)
 
   // Omit "one-shot" for an interactive shell; include it to run the agent headless, then exit:
   "one-shot": {
-    "agent":  "claude",                              // supported agent: claude | pi | omp (agentdev maps it to the in-container executable)
+    "agent":  "claude",                              // supported agent: claude | pi | omp (botbrig maps it to the in-container executable)
     "model":  "claude-opus-5-5",                     // model name (optional; agent default if omitted)
     "prompt": "task.md"                              // the prompt file
   }
@@ -235,7 +244,7 @@ no sudo. See [Secure defaults](#secure-defaults).
 - `ssh` — off by default. `true` forwards your ssh-agent socket and mounts `~/.ssh/known_hosts`
   read-only. Your private key files and `~/.ssh/config` never enter the container: the agent can
   sign with the keys loaded in your agent while the run lasts, but cannot copy them. For a
-  narrower grant, run a separate `ssh-agent` holding one deploy key and launch agentdev with its
+  narrower grant, run a separate `ssh-agent` holding one deploy key and launch botbrig with its
   `SSH_AUTH_SOCK`.
 - `usb` — off by default. `true` passes `/dev/bus/usb` into the container.
 - `files` — each `{source, name}` bind-mounts a host file into the working directory, read-only,
@@ -244,7 +253,7 @@ no sudo. See [Secure defaults](#secure-defaults).
 
 ### Environment & credentials
 
-**By default agentdev forwards no credentials.** The one opt-in exception is
+**By default botbrig forwards no credentials.** The one opt-in exception is
 [`host_login`](#host_login--reuse-your-host-claude-login), which reuses your host claude login.
 
 - Everything else the agent needs — `ANTHROPIC_API_KEY`, `AWS_*`, a gateway `ANTHROPIC_BASE_URL`,
@@ -264,8 +273,8 @@ no sudo. See [Secure defaults](#secure-defaults).
   with optional egress `log` and per-URL `mitm`; add your model's host (e.g. `api.anthropic.com`)
   to `allow`.
 
-**SSH under `allowlist`.** ssh ignores `HTTPS_PROXY`, so agentdev mounts a read-only
-`/etc/ssh/ssh_config.d/agentdev-proxy.conf` that sends every ssh connection through the proxy
+**SSH under `allowlist`.** ssh ignores `HTTPS_PROXY`, so botbrig mounts a read-only
+`/etc/ssh/ssh_config.d/botbrig-proxy.conf` that sends every ssh connection through the proxy
 (`ProxyCommand nc -X connect ...`). `git push` over SSH then works for allowlisted hosts and
 is logged like HTTPS. The rule must cover port 22: `github.com` (any port) or `github.com:22`;
 `github.com:443` alone refuses SSH. Pair it with `workspace.ssh: true` for the key. With
@@ -303,7 +312,7 @@ agent calls (e.g. `ANTHROPIC_BASE_URL` in `.env`).
 - `history` / `memory` — optional host folders (one path each). Set one only when you want **this
   session's** history or memory written to a *separate* folder instead of inside `agent_folder` —
   e.g. reuse one `agent_folder` for config across runs, but split each run's history/memory out
-  for later analysis. **You give the host folder; agentdev knows the exact place it belongs under
+  for later analysis. **You give the host folder; botbrig knows the exact place it belongs under
   the agent's home and mounts it there.** Omit them and history/memory stay in `agent_folder` (or,
   if that's omitted too, on the ephemeral container filesystem — lost on exit).
 - `tty_devices` — an array of serial/tty devices to pass through; each must be a `/dev/ttyX`.
@@ -313,10 +322,10 @@ agent calls (e.g. `ANTHROPIC_BASE_URL` in `.env`).
 - One shared, agent-neutral **store** holds every skill, flat, one directory per skill
   (the [Skill Embedding Standard](https://github.com/gherlein/skill-embedding-standard)).
   `store` defaults to `$XDG_DATA_HOME/skills` (`~/.local/share/skills`).
-- `profile` names a **bundle**: a file at `$XDG_CONFIG_HOME/agentdev/profiles/<name>` listing
+- `profile` names a **bundle**: a file at `$XDG_CONFIG_HOME/botbrig/profiles/<name>` listing
   skill names one per line (`#` comments and blank lines ignored).
 - `include` adds skills by name inline; it composes with `profile` (deduplicated).
-- agentdev copies the selected skills into the agent's `.claude/skills` and mounts them
+- botbrig copies the selected skills into the agent's `.claude/skills` and mounts them
   **read-only** — the agent reads them but cannot modify them. It is **one mount regardless of
   skill count**, recomputed from the config on every launch, so nothing persists or drifts.
 - A persistent home's hand-placed skills are kept and **win** a name collision; a requested name
@@ -334,8 +343,8 @@ on the host — ordinary files in the shape Claude accepts for `--mcp-config` / 
 { "mcpServers": { "codebase-memory": { "command": "codebase-memory-mcp", "args": ["--serve"] } } }
 ```
 
-- agentdev copies the listed files into a per-run staging dir mounted **read-only** at
-  `/home/developer/.agentdev-mcp` (one mount regardless of count) and wires the agent to load them.
+- botbrig copies the listed files into a per-run staging dir mounted **read-only** at
+  `/home/developer/.botbrig-mcp` (one mount regardless of count) and wires the agent to load them.
 - **One-shot runs enforce it as a true allowlist:** the headless `claude` command is launched with
   `--strict-mcp-config --mcp-config …`, so the agent loads **only** these servers and ignores every
   other scope (the mounted home's `.claude.json`, the workspace `.mcp.json`, user scope).
@@ -344,11 +353,11 @@ on the host — ordinary files in the shape Claude accepts for `--mcp-config` / 
 - **Presence matters:** omit `mcp` to inherit whatever the mounted home provides (default); `"mcp": []`
   is a deliberate **deny-all** (strict with zero servers — a hardened, MCP-free run); a non-empty list
   is the allowlist.
-- **Interactive runs are advisory.** agentdev launches only a shell, so it cannot force a flag onto the
+- **Interactive runs are advisory.** botbrig launches only a shell, so it cannot force a flag onto the
   `claude` you type. The files are still staged read-only and the ready-made flags are exported as
-  `$AGENTDEV_MCP_ARGS`; the real backstop for remote servers is [`network`](#network).
+  `$BOTBRIG_MCP_ARGS`; the real backstop for remote servers is [`network`](#network).
 - **Keep secrets out of the files:** use `${VAR}` references (Claude expands them from the run's env,
-  which a one-shot already loads from the workspace `.env`), so the files stay commit-safe. agentdev
+  which a one-shot already loads from the workspace `.env`), so the files stay commit-safe. botbrig
   never logs file contents. A missing or malformed file (no top-level `mcpServers`) aborts the launch.
 - Read-only is a bind mount, not file permissions, for the same containment reason as `skills`.
 
@@ -358,13 +367,13 @@ If you are already logged in to Claude Code on the host, `"host_login": true` lo
 inside the container too — interactive or one-shot — with no API key, token, or `.env`:
 
 ```bash
-agentdev -c ~/agent-profiles/code-review.json --prompt review.md   # profile sets "host_login": true
+botbrig -c ~/agent-profiles/code-review.json --prompt review.md   # profile sets "host_login": true
 ```
 
 - **Opt-in, default off.** It puts a live subscription token inside the container, where the
   agent can read it. Pair it with `network.mode: "allowlist"` so the token can only reach the
   hosts you list.
-- **Per-run copy, never the live file.** agentdev copies `~/.claude/.credentials.json`
+- **Per-run copy, never the live file.** botbrig copies `~/.claude/.credentials.json`
   (`$CLAUDE_CONFIG_DIR/.credentials.json` if you set that) into a private staging dir and mounts
   the copy at the agent's credentials path. A token refresh inside the container rewrites the
   copy, not your host file. The copy is deleted when the run ends.
@@ -382,20 +391,20 @@ agentdev -c ~/agent-profiles/code-review.json --prompt review.md   # profile set
 
 ### one-shot — run the agent headless (optional, last because it's the exception)
 
-**Omit this block for an interactive shell.** Include it and agentdev runs the agent itself on
+**Omit this block for an interactive shell.** Include it and botbrig runs the agent itself on
 the prompt, then exits.
 
-- `agent` — a **supported-agent name** (`claude`, `pi`, `omp`) that agentdev maps to the
+- `agent` — a **supported-agent name** (`claude`, `pi`, `omp`) that botbrig maps to the
   executable inside the container; you never write a container path.
 - `model` — the model name (optional; the agent's default if omitted).
 - `prompt` — the prompt file; `--prompt <file>` sets or overrides it from the CLI.
 
-`agent` and `model` live here because this is the only mode where agentdev launches the agent
+`agent` and `model` live here because this is the only mode where botbrig launches the agent
 itself — in an interactive run you pick them inside the shell.
 
 ## Supported agents
 
-In `one-shot`, `agent` is a **short name** from the set below and agentdev maps it to the
+In `one-shot`, `agent` is a **short name** from the set below and botbrig maps it to the
 executable inside the container — you never write a container path. They store state differently,
 so which of `mounts.history` / `mounts.memory` applies varies by agent. (The image also ships the
 [herdr](https://herdr.dev) orchestrator, which is not a coding agent.)
@@ -417,13 +426,13 @@ Copy-by-hand starting points, one folder per supported agent:
 
 ```
 templates/
-├── claude/   # agentdev-config.json, CLAUDE.md, env.example
-├── omp/      # agentdev-config.json, AGENTS.md, env.example
-└── pi/       # agentdev-config.json, AGENTS.md, env.example
+├── claude/   # botbrig-config.json, CLAUDE.md, env.example
+├── omp/      # botbrig-config.json, AGENTS.md, env.example
+└── pi/       # botbrig-config.json, AGENTS.md, env.example
 ```
 
 ```bash
-cp -r ~/src/agentdev/templates/claude ./agentdev   # then edit for your project
+cp -r ~/src/botbrig/templates/claude ./botbrig   # then edit for your project
 ```
 
 These are plain files you edit — not an auto-seeding mechanism. (`cp env.example` somewhere
@@ -442,7 +451,7 @@ See [`docs/managing-context-and-memory.md`](./docs/managing-context-and-memory.m
 ## Secure defaults
 
 A hijacked agent does not need a kernel exploit to hurt you; it uses whatever the run hands it.
-agentdev hands it as little as possible by default, and every opening is a key you write.
+botbrig hands it as little as possible by default, and every opening is a key you write.
 
 | Way out | Default | To open it |
 |---|---|---|
@@ -470,7 +479,7 @@ alias that runs on the host. Inside the container `git commit` works; `git confi
 add` and `git push -u` tracking writes fail. A `.git` file (a linked worktree) points outside the
 mount and is reported, not locked.
 
-**Host-run review.** Before the container starts, agentdev snapshots the files in each writable
+**Host-run review.** Before the container starts, botbrig snapshots the files in each writable
 mount that run on the host later: Makefiles and `*.mk`, `Justfile`/`Taskfile`, `package.json`,
 `.npmrc`, `.envrc`/`.env`, `.gitmodules`/`.gitattributes`, `.pre-commit-config.yaml`, CI files
 (`.github/workflows/`, `.gitlab-ci.yml`), `.vscode/`, `.devcontainer/`, `.husky/`, `.githooks/`,
@@ -496,7 +505,7 @@ and no sudo. The egress log is written into the agent home, so set `mounts.agent
 it; then read it with ordinary tools:
 
 ```bash
-cut -f2,3,4 <agent_folder>/agentdev-egress.log | sort | uniq -c | sort -rn
+cut -f2,3,4 <agent_folder>/botbrig-egress.log | sort | uniq -c | sort -rn
 ```
 
 Lines of kind `DNS`, `TCP`, `UDP` or `ICMP` are attempts that went around the proxy; see
@@ -513,34 +522,35 @@ proven host-side that it cannot — run `make test-live-containment`; the method
 ## Layout
 
 ```
-agentdev              launcher (bash)
+botbrig              launcher (bash)
 lib/                  config, agents, mounts, net (+ jsoncfg.py — the strict schema/reader)
-image/                Containerfile + entrypoint.sh + proxy.py (egress allowlist sidecar) + sink.py (DNS and bypass sidecar) -> ghcr.io/gherlein/agentdev
+image/                Containerfile + entrypoint.sh + proxy.py (egress allowlist sidecar) + sink.py (DNS and bypass sidecar) -> ghcr.io/gherlein/botbrig
 templates/<agent>/    per-agent starter kits (copy and edit)
 examples/             worked config scenarios and the one-shot orchestrator
 tests/                offline smoke + matrix, live tiers, proxy unit tests
-skills/               agent skills: write-agentdev-config, orchestrate-agentdev, about-agentdev
+skills/               agent skills: write-botbrig-config, orchestrate-botbrig, about-botbrig
 ```
 
 ## Skills for agents
 
-`skills/` holds three skills that let an agent work with agentdev without reading this repo.
-`make install-skills` copies them into your [sm](https://github.com/gherlein/sm) store, the
-same way `sm install-skill` would: `SKILLS_DIR=<dir>` if given, else `$SM_DEFAULT_STORE_DIR`,
-else `~/skills`. A skill that is already installed and identical is left alone; one that
-differs is refused unless you pass `FORCE=1`. Then run `sm sync` to place them in each agent's
-folder.
+`skills/` holds three skills that let an agent work with botbrig without reading this repo.
+`make install-skills SKILLS_DIR=<dir>` copies them into a folder that
+[sm](https://github.com/gherlein/sm) reads (one listed in `sources` of your sm config), the
+same way `sm install-skill` would. `SKILLS_DIR` is required, with no default, so the skills
+can't land somewhere sm never looks. A skill that is already installed and identical is left
+alone; one that differs is refused unless you pass `FORCE=1`. Then run `sm sync` to place them
+in each agent's folder.
 
-- **`write-agentdev-config`**: writes and validates a config for a project.
-- **`orchestrate-agentdev`**: launches one or many one-shot workers and collects the results.
-- **`about-agentdev`**: verified facts for explaining agentdev: what each key does (including
+- **`write-botbrig-config`**: writes and validates a config for a project.
+- **`orchestrate-botbrig`**: launches one or many one-shot workers and collects the results.
+- **`about-botbrig`**: verified facts for explaining botbrig: what each key does (including
   exactly what `host_login` stages), how to inspect the sandbox from inside, and the claims
-  people commonly get wrong. Load it before writing *about* agentdev.
+  people commonly get wrong. Load it before writing *about* botbrig.
 
 ## Status
 
 **Implemented:** interactive by default with an optional `one-shot` block; `agent` as a **short
-name** (`claude`/`omp`/`pi`) agentdev maps to an executable; credentials and model routing via
+name** (`claude`/`omp`/`pi`) botbrig maps to an executable; credentials and model routing via
 `.env`/`.envrc`; `workspace` with `mount` name, `mode`, `ssh`/`usb`, and injected `files`; `mounts`
 with `agent_folder`, `read_only`/`read_write` pairs, optional `history`/`memory` redirects, and
 `tty_devices`; `omp` and `pi` as additional agents; `templates/<agent>/` starter kits; secure
@@ -577,7 +587,7 @@ escape, could not:
 - nest a container — an unprivileged nested run fails at user-namespace setup, and `/dev/fuse` is absent;
 - see the host's processes — the container has its own PID namespace;
 - reach a device not listed in `tty_devices`;
-- exfiltrate over the network — `network.mode: none` blocks all egress, and `allowlist` blocks any host you did not permit. Since 2026-11-01 that includes DNS: lookups are answered by agentdev's sink and never reach a real resolver (the containment tier above predates this; `make test-live` covers it).
+- exfiltrate over the network — `network.mode: none` blocks all egress, and `allowlist` blocks any host you did not permit. Since 2026-11-01 that includes DNS: lookups are answered by botbrig's sink and never reach a real resolver (the containment tier above predates this; `make test-live` covers it).
 
 `network.mode: off` is host networking by design (egress open) and is **not** a containment
 boundary; locked-down runs use `none` or `allowlist`. The full method — the trust model, the

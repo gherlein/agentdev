@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Offline permutation tests for the agentdev config schema (Tier A of the testing
-plan). Each case writes one config and runs `agentdev -c <file> --dry-run` in a
+"""Offline permutation tests for the botbrig config schema (Tier A of the testing
+plan). Each case writes one config and runs `botbrig -c <file> --dry-run` in a
 throwaway HOME + workspace, asserting invariants on the settled plan. No container,
 no network, no real credentials.
 
@@ -25,7 +25,7 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-AGENTDEV = os.path.join(REPO, "agentdev")
+BOTBRIG = os.path.join(REPO, "botbrig")
 PASS = 0
 FAIL = 0
 
@@ -48,12 +48,12 @@ def run(config, root, home, extra_env=None, dry=True, path=None):
         json.dump(config, fh)
     env = dict(os.environ)
     env["HOME"] = home
-    env.pop("AGENTDEV_CONFIG", None)
+    env.pop("BOTBRIG_CONFIG", None)
     env.pop("XDG_CONFIG_HOME", None)   # hermetic: skills profiles resolve under $HOME/.config
     env.pop("XDG_DATA_HOME", None)
     env.pop("CLAUDE_CONFIG_DIR", None)   # hermetic: host_login resolves under $HOME/.claude
     env.update(extra_env or {})
-    argv = [AGENTDEV, "-c", path] + (["--dry-run"] if dry else [])
+    argv = [BOTBRIG, "-c", path] + (["--dry-run"] if dry else [])
     proc = subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True)
     return proc.returncode, proc.stdout + proc.stderr
 
@@ -98,7 +98,7 @@ def negative(desc, cfg, root, home, must, extra_env=None):
 
 
 def main():
-    root = tempfile.mkdtemp(prefix="agentdev-matrix.")
+    root = tempfile.mkdtemp(prefix="botbrig-matrix.")
     try:
         home, ws = make_fixtures(root)
         P = lambda *a: os.path.join(root, *a)
@@ -109,7 +109,7 @@ def main():
         positive("interactive default", dict(base), root, home, [
             ("run mode interactive", lambda o: "run mode:      interactive" in o),
             ("command ends in bash", lambda o: podman_line(o).rstrip().endswith(" bash")),
-            ("no prompt mount", lambda o: "/.agentdev-prompt" not in o),
+            ("no prompt mount", lambda o: "/.botbrig-prompt" not in o),
         ])
         for agent, model in (("claude", "claude-opus-5-5"), ("omp", ""), ("pi", "")):
             cfg = {**base, "one-shot": {"agent": agent, "prompt": "task.md"}}
@@ -119,7 +119,7 @@ def main():
             positive(f"one-shot/{agent}", cfg, root, home, [
                 ("run mode one-shot", lambda o: "run mode:      one-shot" in o),
                 (f"agent {agent}", lambda o, a=agent: f"agent:         {a}" in o),
-                ("prompt mounted ro", lambda o: "/.agentdev-prompt:ro" in o),
+                ("prompt mounted ro", lambda o: "/.botbrig-prompt:ro" in o),
                 # the bash -lc command is %q-escaped in the plan, so spaces print as "\ ".
                 (f"headless {agent} built", lambda o, a=agent: (a + "\\ ") in podman_line(o)),
                 ("model env", lambda o, w=want_env: ("ANTHROPIC_MODEL=" in o) == w),
@@ -154,7 +154,7 @@ def main():
             ("home shown", lambda o: f"agent home:    {P('ahome')}" in o),
             (".claude mounted", lambda o: ":/home/developer/.claude:rw" in podman_line(o)),
             (".claude.json mounted", lambda o: ":/home/developer/.claude.json:rw" in podman_line(o)),
-            ("--name + home label", lambda o: "--name agentdev-" in podman_line(o) and "agentdev.home=" in podman_line(o)),
+            ("--name + home label", lambda o: "--name botbrig-" in podman_line(o) and "botbrig.home=" in podman_line(o)),
         ])
         positive("ephemeral home when omitted", dict(base), root, home, [
             ("ephemeral", lambda o: "ephemeral" in line(o, "agent home:")),
@@ -190,39 +190,39 @@ def main():
         positive("off", dict(base), root, home, [
             ("network off", lambda o: "network:       off" in o),
             ("no proxy", lambda o: "HTTPS_PROXY" not in o),
-            ("no sink", lambda o: "container:agentdev-sink-" not in podman_line(o)),
-            ("no ssh proxy config", lambda o: "agentdev-proxy.conf" not in podman_line(o)),
+            ("no sink", lambda o: "container:botbrig-sink-" not in podman_line(o)),
+            ("no ssh proxy config", lambda o: "botbrig-proxy.conf" not in podman_line(o)),
         ])
         positive("none", {**base, "network": {"mode": "none"}}, root, home, [
             ("--network none", lambda o: "--network none" in podman_line(o)),
-            ("no sink without log", lambda o: "agentdev-sink-" not in podman_line(o)),
+            ("no sink without log", lambda o: "botbrig-sink-" not in podman_line(o)),
         ])
         positive("none + log", {**base, "network": {"mode": "none", "log": True}}, root, home, [
-            ("joins the sink's namespace", lambda o: "--network container:agentdev-sink-" in podman_line(o)),
+            ("joins the sink's namespace", lambda o: "--network container:botbrig-sink-" in podman_line(o)),
             ("not --network none", lambda o: "--network none" not in podman_line(o)),
             ("resolv.conf points at the sink", lambda o: "/etc/resolv.conf:ro" in podman_line(o)),
             ("hosts file names the agent's host", lambda o: "/etc/hosts:ro" in podman_line(o)
-                                                        and "--hostname agentdev" in podman_line(o)),
+                                                        and "--hostname botbrig" in podman_line(o)),
             ("no proxy", lambda o: "HTTPS_PROXY" not in podman_line(o)),
-            ("no ssh proxy config", lambda o: "agentdev-proxy.conf" not in podman_line(o)),
+            ("no ssh proxy config", lambda o: "botbrig-proxy.conf" not in podman_line(o)),
             ("plan names the sink", lambda o: "network:       none (sink: every attempt logged" in o),
         ])
         positive("allowlist", {**base, "network": {"mode": "allowlist", "allow": ["api.anthropic.com"], "log": True}},
                  root, home, [
-            ("proxy env", lambda o: "HTTPS_PROXY=http://agentdev-proxy-" in podman_line(o)),
-            ("joins the sink's namespace", lambda o: "--network container:agentdev-sink-" in podman_line(o)),
-            ("not on the internal net directly", lambda o: "--network agentdev-int-" not in podman_line(o)),
+            ("proxy env", lambda o: "HTTPS_PROXY=http://botbrig-proxy-" in podman_line(o)),
+            ("joins the sink's namespace", lambda o: "--network container:botbrig-sink-" in podman_line(o)),
+            ("not on the internal net directly", lambda o: "--network botbrig-int-" not in podman_line(o)),
             ("resolv.conf points at the sink", lambda o: "/etc/resolv.conf:ro" in podman_line(o)),
             ("hosts names the proxy", lambda o: "/etc/hosts:ro" in podman_line(o)),
-            ("fixed hostname", lambda o: "--hostname agentdev" in podman_line(o)),
+            ("fixed hostname", lambda o: "--hostname botbrig" in podman_line(o)),
             ("allow printed", lambda o: "api.anthropic.com" in o),
             ("plan names the sink", lambda o: "via proxy sidecar and sink" in o),
             ("ssh sent through the proxy", lambda o:
-                "/etc/ssh/ssh_config.d/agentdev-proxy.conf:ro" in podman_line(o)),
+                "/etc/ssh/ssh_config.d/botbrig-proxy.conf:ro" in podman_line(o)),
         ])
         positive("allowlist, no log", {**base, "network": {"mode": "allowlist", "allow": ["api.anthropic.com"]}},
                  root, home, [
-            ("the sink still closes DNS", lambda o: "--network container:agentdev-sink-" in podman_line(o)),
+            ("the sink still closes DNS", lambda o: "--network container:botbrig-sink-" in podman_line(o)),
         ])
 
         print("G5  negatives (fail closed)")
@@ -263,7 +263,7 @@ def main():
         mkskill(store, "documentation")
         mkskill(store, "broken", body=False)   # a dir in the store with no SKILL.md
         def mkprofile(name, text):
-            pdir = os.path.join(home, ".config", "agentdev", "profiles")
+            pdir = os.path.join(home, ".config", "botbrig", "profiles")
             os.makedirs(pdir, exist_ok=True)
             with open(os.path.join(pdir, name), "w") as fh:
                 fh.write(text)
@@ -319,7 +319,7 @@ def main():
                 json.dump({"mcpServers": {server: {"command": "true"}}}, fh)
             return path
         def mcpdest(name):
-            return f"/home/developer/.agentdev-mcp/{name}"
+            return f"/home/developer/.botbrig-mcp/{name}"
         good = mkmcp(P("mcpcfg", "good.json"))
         osbase = {**base, "one-shot": {"agent": "claude", "prompt": "task.md"}}
 
@@ -337,7 +337,7 @@ def main():
         ])
         positive("mcp absent", dict(osbase), root, home, [
             ("no strict flag", lambda o: "--strict-mcp-config" not in podman_line(o)),
-            ("no AGENTDEV_MCP_ARGS", lambda o: "AGENTDEV_MCP_ARGS" not in o),
+            ("no BOTBRIG_MCP_ARGS", lambda o: "BOTBRIG_MCP_ARGS" not in o),
         ])
         a = mkmcp(P("mcpcfg", "a.json"))
         b = mkmcp(P("mcpcfg", "b.json"))
@@ -365,7 +365,7 @@ def main():
             ("no split basename", lambda o: "00-my" not in podman_line(o) and "my servers" not in podman_line(o)),
         ])
         positive("mcp interactive env", {**base, "mcp": [good]}, root, home, [
-            ("AGENTDEV_MCP_ARGS set", lambda o: "AGENTDEV_MCP_ARGS=" in podman_line(o)),
+            ("BOTBRIG_MCP_ARGS set", lambda o: "BOTBRIG_MCP_ARGS=" in podman_line(o)),
             ("strict in env", lambda o: "--strict-mcp-config" in podman_line(o)),
             ("command ends in bash", lambda o: podman_line(o).rstrip().endswith(" bash")),
         ])
@@ -469,12 +469,12 @@ def main():
             ("entrypoint caps only", lambda o: all(f"--cap-add {c}" in podman_line(o)
                 for c in ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"))),
             ("no other caps", lambda o: podman_line(o).count("--cap-add ") == 5),
-            ("sudo not enabled", lambda o: "AGENTDEV_SUDO" not in podman_line(o)),
+            ("sudo not enabled", lambda o: "BOTBRIG_SUDO" not in podman_line(o)),
             ("plan says hardened", lambda o: "hardened" in line(o, "privileges:")),
         ])
         positive("sudo opt-in", {**base, "sudo": True}, root, home, [
             ("starts as container root", lambda o: "--user 0" in podman_line(o)),
-            ("sudo enabled for the entrypoint", lambda o: "AGENTDEV_SUDO=1" in podman_line(o)),
+            ("sudo enabled for the entrypoint", lambda o: "BOTBRIG_SUDO=1" in podman_line(o)),
             ("no no-new-privileges", lambda o: "no-new-privileges" not in podman_line(o)),
             ("no cap drop", lambda o: "--cap-drop" not in podman_line(o)),
             ("plan says sudo", lambda o: "sudo" in line(o, "privileges:")),
@@ -575,10 +575,10 @@ def main():
                 check(f"{desc}: {sub}", r, out if not r else "")
         cws = P("cfgws"); os.makedirs(os.path.join(cws, "sub"), exist_ok=True)
         cbase = {"workspace": {"source": cws, "mount": "work"}, **NET_OFF}
-        cfg_at("config lock: config at the workspace root", cbase, os.path.join(cws, "agentdev-config.json"), [
-            ("config bound ro over itself", lambda o: f"{cws}/agentdev-config.json:/work/agentdev-config.json:ro" in podman_line(o)),
-            ("ro overlay after the rw workspace", lambda o: podman_line(o).index(f"{cws}:/work:rw") < podman_line(o).index("agentdev-config.json:ro")),
-            ("plan line names it", lambda o: "/work/agentdev-config.json" in line(o, "config lock:")),
+        cfg_at("config lock: config at the workspace root", cbase, os.path.join(cws, "botbrig-config.json"), [
+            ("config bound ro over itself", lambda o: f"{cws}/botbrig-config.json:/work/botbrig-config.json:ro" in podman_line(o)),
+            ("ro overlay after the rw workspace", lambda o: podman_line(o).index(f"{cws}:/work:rw") < podman_line(o).index("botbrig-config.json:ro")),
+            ("plan line names it", lambda o: "/work/botbrig-config.json" in line(o, "config lock:")),
         ])
         cfg_at("config lock: config in a workspace subfolder", cbase, os.path.join(cws, "sub", "p.json"), [
             ("bound at the nested path", lambda o: f"{cws}/sub/p.json:/work/sub/p.json:ro" in podman_line(o)),
@@ -602,7 +602,7 @@ def main():
         link = os.path.join(cws, "linked.json")
         if not os.path.lexists(link):
             os.symlink(real_cfg, link)
-        proc = subprocess.run([AGENTDEV, "-c", link, "--dry-run"], cwd=root, capture_output=True, text=True,
+        proc = subprocess.run([BOTBRIG, "-c", link, "--dry-run"], cwd=root, capture_output=True, text=True,
                               env={**os.environ, "HOME": home})
         check("config lock: symlinked config inside a writable mount is refused",
               proc.returncode != 0 and "could repoint it" in proc.stderr, proc.stdout + proc.stderr)

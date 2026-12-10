@@ -1,5 +1,5 @@
 #!/bin/bash
-# net.sh - egress isolation for agentdev (VISION §5).
+# net.sh - egress isolation for botbrig (VISION §5).
 #
 # Modes (NET_MODE): off (host/default networking), none (no network at all),
 # allowlist (only listed destinations reachable, via a filtering proxy sidecar).
@@ -21,7 +21,7 @@
 # tries to reach out (an agent, or tests it wrote) is recorded instead of failing silently.
 # Plain none (no log) is --network none.
 #
-# Model routing lives in .env/.envrc, so agentdev does not derive the model endpoint:
+# Model routing lives in .env/.envrc, so botbrig does not derive the model endpoint:
 # under allowlist you add the model host to network.allow yourself.
 #
 # Sets NET_ARGS (podman args for the agent). Records PROXY_NAME / SINK_NAME / NET_INT /
@@ -36,8 +36,8 @@ PROXY_NAME=""; SINK_NAME=""; NET_INT=""; NET_EXT=""; NET_WORKDIR=""
 # How long the sink may take to set up its routes and sockets before the run is refused.
 SINK_READY_SECONDS=20
 PROXY_PORT=8080
-AGENT_HOSTNAME=agentdev
-EGRESS_LOG_NAME=agentdev-egress.log
+AGENT_HOSTNAME=botbrig
+EGRESS_LOG_NAME=botbrig-egress.log
 
 setup_network() {
   NET_ARGS=()
@@ -54,31 +54,31 @@ setup_network() {
   esac
 
   local id; id=$(printf '%s' "$RUN_ID" | sha256sum | cut -c1-10)
-  SINK_NAME="agentdev-sink-$id"
-  NET_WORKDIR="${XDG_RUNTIME_DIR:-/tmp}/agentdev-net-$id"
+  SINK_NAME="botbrig-sink-$id"
+  NET_WORKDIR="${XDG_RUNTIME_DIR:-/tmp}/botbrig-net-$id"
   # The agent's own name goes in its /etc/hosts too, so sudo can resolve it.
   NET_ARGS=(--network "container:$SINK_NAME" --hostname "$AGENT_HOSTNAME"
             -v "$NET_WORKDIR/resolv.conf:/etc/resolv.conf:ro" -v "$NET_WORKDIR/hosts:/etc/hosts:ro")
 
   if [[ "$NET_MODE" == allowlist ]]; then
-    NET_INT="agentdev-int-$id"
-    NET_EXT="agentdev-ext-$id"
-    PROXY_NAME="agentdev-proxy-$id"
+    NET_INT="botbrig-int-$id"
+    NET_EXT="botbrig-ext-$id"
+    PROXY_NAME="botbrig-proxy-$id"
     NET_ARGS+=(
       -e "HTTPS_PROXY=http://$PROXY_NAME:$PROXY_PORT" -e "HTTP_PROXY=http://$PROXY_NAME:$PROXY_PORT"
       -e "https_proxy=http://$PROXY_NAME:$PROXY_PORT" -e "http_proxy=http://$PROXY_NAME:$PROXY_PORT"
       -e "NO_PROXY=localhost,127.0.0.1" -e "no_proxy=localhost,127.0.0.1"
       # ssh ignores HTTPS_PROXY; this sends it through the proxy as a CONNECT, so SSH (git
       # push over ssh included) is checked against the allowlist and logged like HTTPS.
-      -v "$NET_WORKDIR/ssh_config:/etc/ssh/ssh_config.d/agentdev-proxy.conf:ro"
+      -v "$NET_WORKDIR/ssh_config:/etc/ssh/ssh_config.d/botbrig-proxy.conf:ro"
     )
     if [[ "$NET_MITM" == true ]]; then
       NET_ARGS+=(
-        -v "$NET_WORKDIR/ca.crt:/etc/agentdev/mitm-ca.crt:ro"
-        -e "NODE_EXTRA_CA_CERTS=/etc/agentdev/mitm-ca.crt"
-        -e "SSL_CERT_FILE=/etc/agentdev/mitm-ca.crt"
-        -e "REQUESTS_CA_BUNDLE=/etc/agentdev/mitm-ca.crt"
-        -e "CURL_CA_BUNDLE=/etc/agentdev/mitm-ca.crt"
+        -v "$NET_WORKDIR/ca.crt:/etc/botbrig/mitm-ca.crt:ro"
+        -e "NODE_EXTRA_CA_CERTS=/etc/botbrig/mitm-ca.crt"
+        -e "SSL_CERT_FILE=/etc/botbrig/mitm-ca.crt"
+        -e "REQUESTS_CA_BUNDLE=/etc/botbrig/mitm-ca.crt"
+        -e "CURL_CA_BUNDLE=/etc/botbrig/mitm-ca.crt"
       )
     fi
   fi
@@ -134,8 +134,8 @@ start_proxy() {
   local allow_file="$NET_WORKDIR/allow.txt"
   printf '%s\n' "${NET_ALLOW[@]}" > "$allow_file"
 
-  local proxy_env=(-e PROXY_ALLOW_FILE=/etc/agentdev/allow.txt -e "PROXY_PORT=$PROXY_PORT")
-  local proxy_vols=(-v "$allow_file:/etc/agentdev/allow.txt:ro")
+  local proxy_env=(-e PROXY_ALLOW_FILE=/etc/botbrig/allow.txt -e "PROXY_PORT=$PROXY_PORT")
+  local proxy_vols=(-v "$allow_file:/etc/botbrig/allow.txt:ro")
   if [[ -n "$log_home" ]]; then
     proxy_vols+=(-v "$log_home:/egress-home:rw")
     proxy_env+=(-e "PROXY_LOG_FILE=/egress-home/$EGRESS_LOG_NAME")
@@ -145,9 +145,9 @@ start_proxy() {
     command -v openssl >/dev/null || { echo "Error: network.mitm=true needs openssl on the host." >&2; exit 1; }
     openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
       -keyout "$NET_WORKDIR/ca.key" -out "$NET_WORKDIR/ca.crt" \
-      -subj "/CN=agentdev-mitm-$id" >/dev/null 2>&1
-    proxy_vols+=(-v "$NET_WORKDIR/ca.crt:/etc/agentdev/ca.crt:ro" -v "$NET_WORKDIR/ca.key:/etc/agentdev/ca.key:ro")
-    proxy_env+=(-e PROXY_MITM=1 -e PROXY_CA_CERT=/etc/agentdev/ca.crt -e PROXY_CA_KEY=/etc/agentdev/ca.key)
+      -subj "/CN=botbrig-mitm-$id" >/dev/null 2>&1
+    proxy_vols+=(-v "$NET_WORKDIR/ca.crt:/etc/botbrig/ca.crt:ro" -v "$NET_WORKDIR/ca.key:/etc/botbrig/ca.key:ro")
+    proxy_env+=(-e PROXY_MITM=1 -e PROXY_CA_CERT=/etc/botbrig/ca.crt -e PROXY_CA_KEY=/etc/botbrig/ca.key)
   fi
 
   # Run the proxy as the host user, like the agent: otherwise the entrypoint drops it to the
@@ -158,11 +158,11 @@ start_proxy() {
 
   # --disable-dns: podman's network DNS forwards unknown names to the host's resolver, which
   # would let the agent send data out inside names. The agent finds the proxy via /etc/hosts.
-  podman network create --internal --disable-dns --label "agentdev.net=$id" "$NET_INT" >/dev/null
-  podman network create                          --label "agentdev.net=$id" "$NET_EXT" >/dev/null
-  if ! podman run -d --pull=missing --name "$PROXY_NAME" --label "agentdev.proxy=$id" --label "agentdev.net=$id" \
+  podman network create --internal --disable-dns --label "botbrig.net=$id" "$NET_INT" >/dev/null
+  podman network create                          --label "botbrig.net=$id" "$NET_EXT" >/dev/null
+  if ! podman run -d --pull=missing --name "$PROXY_NAME" --label "botbrig.proxy=$id" --label "botbrig.net=$id" \
          "${proxy_userns[@]}" --network "$NET_INT" --network "$NET_EXT" \
-         "${proxy_vols[@]}" "${proxy_env[@]}" "$IMAGE" python3 /usr/local/bin/agentdev-proxy.py >/dev/null; then
+         "${proxy_vols[@]}" "${proxy_env[@]}" "$IMAGE" python3 /usr/local/bin/botbrig-proxy.py >/dev/null; then
     echo "Error: failed to start egress proxy sidecar." >&2
     teardown_network
     exit 1
@@ -180,16 +180,16 @@ start_sink() {
   fi
   # Root in a rootless container is the host user, so the sink writes the log as the host
   # user. NET_ADMIN sets the routes, NET_RAW captures; both stay in the sink's container.
-  if ! podman run -d --pull=missing --name "$SINK_NAME" --label "agentdev.sink=$id" --label "agentdev.net=$id" \
+  if ! podman run -d --pull=missing --name "$SINK_NAME" --label "botbrig.sink=$id" --label "botbrig.net=$id" \
          --user 0 --cap-add NET_ADMIN --cap-add NET_RAW "$@" \
-         "${sink_vols[@]}" "${sink_env[@]}" --entrypoint python3 "$IMAGE" -u /usr/local/bin/agentdev-sink.py >/dev/null; then
+         "${sink_vols[@]}" "${sink_env[@]}" --entrypoint python3 "$IMAGE" -u /usr/local/bin/botbrig-sink.py >/dev/null; then
     echo "Error: failed to start the network sink sidecar." >&2
     teardown_network
     exit 1
   fi
   local waited
   for (( waited = 0; waited < SINK_READY_SECONDS * 4; waited++ )); do
-    podman exec "$SINK_NAME" test -e /run/agentdev-sink.ready 2>/dev/null && return 0
+    podman exec "$SINK_NAME" test -e /run/botbrig-sink.ready 2>/dev/null && return 0
     if [[ "$(podman inspect --format '{{.State.Running}}' "$SINK_NAME" 2>/dev/null)" != true ]]; then
       break
     fi
@@ -211,8 +211,8 @@ teardown_network() {
 }
 
 # The egress log (network.log=true) is a plain tab-separated file at
-# <agent_folder>/agentdev-egress.log:  ISO8601 <TAB> ALLOW|DENY <TAB> KIND <TAB> destination <TAB> detail
+# <agent_folder>/botbrig-egress.log:  ISO8601 <TAB> ALLOW|DENY <TAB> KIND <TAB> destination <TAB> detail
 # The proxy writes HTTP methods and CONNECT (destination host:port, detail the path); the sink
 # writes DNS (the name, the query type), TCP and UDP (address:port), ICMP and IP.
 # Read it with ordinary tools, e.g. a per-destination tally:
-#   cut -f2,3,4 <agent_folder>/agentdev-egress.log | sort | uniq -c | sort -rn
+#   cut -f2,3,4 <agent_folder>/botbrig-egress.log | sort | uniq -c | sort -rn

@@ -1,19 +1,19 @@
 ---
-name: write-agentdev-config
+name: write-botbrig-config
 description: >-
-  Use when writing or changing an agentdev configuration profile (agentdev-config.json)
-  for a project: "set up agentdev for this repo", "write an agentdev config", "make a
+  Use when writing or changing an botbrig configuration profile (botbrig-config.json)
+  for a project: "set up botbrig for this repo", "write an botbrig config", "make a
   profile so the agent can build and push this", "lock this run down", "the agent needs
-  npm / Go modules / crates / PyPI / git push", "run this untrusted repo in agentdev",
+  npm / Go modules / crates / PyPI / git push", "run this untrusted repo in botbrig",
   "make a one-shot profile for this task". Covers inspecting the project, choosing the
   network allowlist, mounts, SSH, persistence, one-shot vs interactive, and validating
   the file with --dry-run. Not for launching or orchestrating runs (see
-  orchestrate-agentdev).
+  orchestrate-botbrig).
 ---
 
-# Writing an agentdev config profile
+# Writing an botbrig config profile
 
-An agentdev config is one JSON file that defines a whole run: which folder the agent sees,
+An botbrig config is one JSON file that defines a whole run: which folder the agent sees,
 what it can reach on the network, what persists, and whether it runs interactively or
 headless. The launcher validates it **fail-closed**: an unknown key, a wrong type, or a bad
 value aborts before anything starts. Every opening (network, SSH, USB, sudo, credentials)
@@ -31,7 +31,7 @@ Read what is there before asking anything:
 | `git remote -v` | whether pushes use SSH (`git@host:`) or HTTPS, and which host |
 | `.env`, `.envrc`, `env.example` | where credentials live; never copy their values into the config |
 | `Makefile`, `justfile`, CI files | build steps that download things (toolchains, containers, assets) |
-| An existing `agentdev-config.json` | edit it rather than replace it; keep the owner's choices |
+| An existing `botbrig-config.json` | edit it rather than replace it; keep the owner's choices |
 | `/dev/ttyUSB*`, `/dev/ttyACM*` in use, embedded tooling | `mounts.tty_devices` |
 
 ### 2. Ask only the decisions that are the user's
@@ -54,13 +54,13 @@ each rather than asking open questions:
 ### 3. Write the file
 
 Start from the smallest config that works and add only what step 1 and 2 require. Put it at
-the project root as `agentdev-config.json` (picked up automatically when agentdev runs from
-that folder), or anywhere and select it with `agentdev -c <path>`.
+the project root as `botbrig-config.json` (picked up automatically when botbrig runs from
+that folder), or anywhere and select it with `botbrig -c <path>`.
 
 ### 4. Validate it
 
 ```bash
-agentdev -c <path> --dry-run
+botbrig -c <path> --dry-run
 ```
 
 This validates the schema, resolves every path, and prints the settled plan and the `podman`
@@ -74,7 +74,7 @@ An allowlist you guessed is rarely complete. Turn on `network.log` (it needs
 `mounts.agent_folder` to keep the log), have the user do one real run, then read the denials:
 
 ```bash
-grep -P '\tDENY\t' <agent_folder>/agentdev-egress.log | cut -f3,4 | sort | uniq -c | sort -rn
+grep -P '\tDENY\t' <agent_folder>/botbrig-egress.log | cut -f3,4 | sort | uniq -c | sort -rn
 ```
 
 Add a host only when its denial broke something the user wants. Some denials are background
@@ -88,7 +88,7 @@ current directory; `~` expands to the home directory, and `$VARS` do not expand.
 
 ```jsonc
 {
-  "image": "ghcr.io/gherlein/agentdev:latest",       // default shown; pin by @sha256 digest for reproducibility
+  "image": "ghcr.io/gherlein/botbrig:latest",       // default shown; pin by @sha256 digest for reproducibility
   "workspace": {
     "source": ".",            // host folder; default "."
     "mount": "work",          // appears at /work; default: basename of source
@@ -104,7 +104,7 @@ current directory; `~` expands to the home directory, and `$VARS` do not expand.
     "mitm": false             // TLS interception, only needed for path rules on HTTPS
   },
   "mounts": {
-    "agent_folder": "~/.agentdev/homes/proj",            // persistent agent home; omit = discarded on exit
+    "agent_folder": "~/.botbrig/homes/proj",            // persistent agent home; omit = discarded on exit
     "read_only":  [ { "src": "~/ref", "dest": "/ref" } ], // folders only
     "read_write": [ { "src": "./out", "dest": "/out" } ],
     "history": "./history",   // redirect this session's history (claude, pi)
@@ -112,7 +112,7 @@ current directory; `~` expands to the home directory, and `$VARS` do not expand.
     "tty_devices": ["/dev/ttyUSB0"]                       // must match /dev/ttyX
   },
   "skills": { "store": "~/.local/share/skills", "profile": "backend", "include": ["git-ops"] },
-  "mcp": ["~/.config/agentdev/mcp/server.json"],          // omit = inherit; [] = no servers
+  "mcp": ["~/.config/botbrig/mcp/server.json"],          // omit = inherit; [] = no servers
   "host_login": false,        // per-run copy of the host claude login (claude only)
   "sudo": false,              // passwordless sudo; lifts no-new-privileges
   "one-shot": { "agent": "claude", "model": "claude-opus-5-5", "prompt": "task.md" }  // omit = interactive
@@ -188,9 +188,9 @@ or `.envrc` that the agent loads at the workspace root:
 - A config at the project root that sets `host_login`, absolute home paths, or a personal
   allowlist is personal. Suggest adding it to `.gitignore` unless the user means to share it.
 - A config inside a writable mount is bound read-only over itself, so the agent cannot edit it.
-  Don't make the project's `agentdev-config.json` a symlink: a symlinked config inside a
+  Don't make the project's `botbrig-config.json` a symlink: a symlinked config inside a
   writable mount is refused, because the agent could repoint the link.
-- To explain what a config does (to the user, or in writing), load `about-agentdev`.
+- To explain what a config does (to the user, or in writing), load `about-botbrig`.
 
 ## Starting points
 
@@ -213,7 +213,7 @@ limit it to one host: `ssh-add -h github.com ~/.ssh/id_github`.
 {
   "workspace": { "source": ".", "mount": "work" },
   "network": { "mode": "allowlist", "allow": ["api.anthropic.com", "proxy.golang.org", "sum.golang.org"], "log": true },
-  "mounts": { "agent_folder": "~/.agentdev/homes/myproject" }
+  "mounts": { "agent_folder": "~/.botbrig/homes/myproject" }
 }
 ```
 
@@ -239,6 +239,6 @@ Use an API key with a spend limit in `secret.env` here, not the user's subscript
 
 When done, tell the user:
 
-- the path of the config and how to run it (`agentdev` from that folder, or `agentdev -c <path>`)
+- the path of the config and how to run it (`botbrig` from that folder, or `botbrig -c <path>`)
 - each opening it grants (network hosts, SSH, writable mounts, host login, sudo) and why
 - that `--dry-run` passed, or what still needs their input (for example a `.env` to create)

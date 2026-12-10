@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Tiny JSON reader and schema validator for the agentdev launcher.
+"""Tiny JSON reader and schema validator for the botbrig launcher.
 
 The sole config reader: lib/config.sh and lib/mounts.sh descend into the grouped
-agentdev-config.json with the verbs below.
+botbrig-config.json with the verbs below.
 
 Usage:
   jsoncfg.py get      <file> <dotted.key>          -> prints a scalar (exit 1 if missing/not scalar)
