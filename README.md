@@ -1,3 +1,5 @@
+<p align="center"><img src="images/botbrig-logo.jpg" alt="botbrig logo" width="256"></p>
+
 # botbrig
 
 Run a coding agent in an isolated container where **one JSON config file defines the entire
